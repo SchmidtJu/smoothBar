@@ -85,7 +85,11 @@ If the bar is at the top, panels open below it. Turn the switch off to let the i
 
 To show the bar on the main monitor alone, turn off *Settings → Bar → On every screen*. With a bar on every screen, *Open apps* below it chooses
 whether each shows all open apps or only those with a window on that screen. *On the other screens* further down
-chooses the islands there; the main monitor always has all of them.
+chooses the islands there; the main monitor always has all of them, except for the pill if you want.
+
+To do without the pill on the main monitor, turn off *Settings → Bar → Islands → Pill on the main screen*. Notifications, the volume,
+login codes and screenshots then take the place of the clock for a few seconds. For the music, turn on the *Media* island in the same place;
+a timer is in the home panel, a click on the date away.
 
 To keep a notification-area icon on the bar, open quick settings and choose *Pin icons* beside *In the background*.
 You can also use *Settings → Bar → Tray icons*. Pinned icons appear together while their apps are running.
