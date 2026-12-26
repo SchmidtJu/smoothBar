@@ -184,6 +184,12 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 _ => What::Quick(Quick::Tray),
             }
         }
+        "media-bar" => {
+            st.cfg.bar.order.retain(|i| !matches!(i, Island::Wallpaper | Island::Github | Island::Ai));
+            st.cfg.bar.order.push(Island::Media);
+            st.code = None;
+            return Some(vec![]);
+        }
         "wifi" => What::Quick(Quick::Wifi),
         "bluetooth" => What::Quick(Quick::Bluetooth),
         "mixer" | "mixer-empty" => {
