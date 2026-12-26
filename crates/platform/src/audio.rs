@@ -370,6 +370,7 @@ fn pump(me: u32, post: &Post<[f32; BANDS]>, c: &IAudioClient, channels: usize, r
         let mut at = 0;
         let mut out = [0f32; BANDS];
         let mut quiet = 0;
+        let mut loud = 0.0;
         while LISTENING.load(Relaxed) == me {
             std::thread::sleep(Duration::from_millis(33));
             let mut any = false;
@@ -385,7 +386,7 @@ fn pump(me: u32, post: &Post<[f32; BANDS]>, c: &IAudioClient, channels: usize, r
                 any |= n > 0 && !silent;
                 cap.ReleaseBuffer(n)?;
             }
-            let now = if any { bands(&ring, at, rate) } else { [0.0; BANDS] };
+            let now = if any { bands(&ring, at, rate, boost(&mut loud, &ring)) } else { [0.0; BANDS] };
             for (o, n) in out.iter_mut().zip(now) {
                 // Up at once, down gently.
                 *o = if n > *o { *o + (n - *o) * 0.65 } else { *o * 0.80 + n * 0.20 };
@@ -399,9 +400,15 @@ fn pump(me: u32, post: &Post<[f32; BANDS]>, c: &IAudioClient, channels: usize, r
     }
 }
 
-/// Loudness of five bands, 0–1, from the last `N` samples.
-fn bands(ring: &[f32], at: usize, rate: f32) -> [f32; BANDS] {
-    let mut re: Vec<f32> = (0..N).map(|i| ring[(at + i) % N] * (0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / N as f32).cos())).collect();
+/// Players with a volume of their own can be very quiet, and the bars should dance all the same. `loud` is the
+/// loudest of the last seconds; it fades by half in about five, so a quiet passage stays quiet.
+fn boost(loud: &mut f32, ring: &[f32]) -> f32 {
+    *loud = ring.iter().fold(*loud * 0.995, |a, s| a.max(s.abs()));
+    (0.5 / loud.max(0.0001)).max(1.0)
+}
+/// Loudness of five bands, 0–1, from the last `N` samples, made louder by `gain`.
+fn bands(ring: &[f32], at: usize, rate: f32, gain: f32) -> [f32; BANDS] {
+    let mut re: Vec<f32> = (0..N).map(|i| gain * ring[(at + i) % N] * (0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / N as f32).cos())).collect();
     let mut im = vec![0f32; N];
     fft(&mut re, &mut im);
     const EDGES: [f32; BANDS + 1] = [50.0, 160.0, 400.0, 1000.0, 3000.0, 10000.0];
@@ -463,10 +470,22 @@ mod tests {
     fn a_tone_lights_up_its_band() {
         for (hz, band) in [(90.0, 0), (250.0, 1), (700.0, 2), (2000.0, 3), (6000.0, 4)] {
             let ring: Vec<f32> = (0..N).map(|i| (std::f32::consts::TAU * hz * i as f32 / 48000.0).sin() * 0.5).collect();
-            let b = bands(&ring, 0, 48000.0);
+            let b = bands(&ring, 0, 48000.0, 1.0);
             let top = (0..BANDS).max_by(|x, y| b[*x].total_cmp(&b[*y])).unwrap();
             assert_eq!(top, band, "{hz} Hz: {b:?}");
         }
-        assert_eq!(bands(&vec![0.0; N], 0, 48000.0), [0.0; BANDS]);
+        assert_eq!(bands(&vec![0.0; N], 0, 48000.0, 1.0), [0.0; BANDS]);
+    }
+    #[test]
+    fn quiet_music_dances_like_loud_music() {
+        let tone = |v: f32| -> Vec<f32> { (0..N).map(|i| (std::f32::consts::TAU * 700.0 * i as f32 / 48000.0).sin() * v).collect() };
+        let top = |v: f32, loud: &mut f32| bands(&tone(v), 0, 48000.0, boost(loud, &tone(v)))[2];
+        let full = top(0.5, &mut 0.0);
+        assert!(full > 0.8 && (top(0.0005, &mut 0.0) - full).abs() < 0.01);
+        // What is loud already stays as it is, and so does a quiet passage right after it.
+        assert_eq!(boost(&mut 0.0, &tone(0.9)), 1.0);
+        assert!(top(0.005, &mut 0.5) < full / 2.0);
+        // Silence is nothing to make louder.
+        assert_eq!(top(0.0, &mut 0.0), 0.0);
     }
 }
