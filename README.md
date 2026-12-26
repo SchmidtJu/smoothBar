@@ -82,7 +82,8 @@ Turn on *Settings → Bar → Floating panels* to open Start, search, quick sett
 If the bar is at the top, panels open below it. Turn the switch off to let the islands expand again.
 
 To show the bar on the main monitor alone, turn off *Settings → Bar → On every screen*. With a bar on every screen, *Open apps* below it chooses
-whether each shows all open apps or only those with a window on that screen.
+whether each shows all open apps or only those with a window on that screen. *On the other screens* further down
+chooses the islands there; the main monitor always has all of them.
 
 To keep a notification-area icon on the bar, open quick settings and choose *Pin icons* beside *In the background*.
 You can also use *Settings → Bar → Tray icons*. Pinned icons appear together while their apps are running.

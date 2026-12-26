@@ -11,7 +11,7 @@ use crate::win::{self, Button, Ev};
 use smooth_core::config::{Bar, Island};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::i18n::tr;
-use smooth_core::layout::{drop_index, move_item};
+use smooth_core::layout::{drop_index, move_before, move_item};
 use smooth_core::{rect, Rect};
 use smooth_platform::{audio, clipboard, keys, util, wins};
 use std::sync::atomic::Ordering::Relaxed;
@@ -585,10 +585,8 @@ impl App {
         self.dirty |= topic::VIEW;
         // The first island to the right of the pointer comes after it.
         let next = self.screens[n].bar.iter().filter(|b| b.0 != i && b.1.rect.cx() > x).min_by(|a, b| a.1.rect.x.total_cmp(&b.1.rect.x)).map(|b| b.0);
-        let mut order = self.st.cfg.bar.order.clone();
-        order.retain(|o| *o != i);
-        let at = next.and_then(|k| order.iter().position(|o| *o == k)).unwrap_or(order.len());
-        order.insert(at, i);
+        let shown: Vec<Island> = self.screens[n].bar.iter().map(|b| b.0).collect();
+        let order = move_before(&self.st.cfg.bar.order, &shown, i, next);
         if order != self.st.cfg.bar.order {
             self.set(|c| c.bar.order = order);
         }
@@ -802,7 +800,7 @@ impl App {
     /// An action started from the keyboard happens on the open panel.
     pub fn keyboard(&self) -> At {
         let monitor = self.shown.panel.as_ref().map_or(self.st.monitor, |p| p.monitor);
-        let r = self.screens.iter().find(|s| s.m.id == monitor).and_then(|s| s.island(Island::Pill)).unwrap_or_default();
+        let r = self.screens.iter().find(|s| s.m.id == monitor).map(|s| s.anchor(&self.st, Island::Pill)).unwrap_or_default();
         At { monitor, slot: Slot::Pop, from: r, x: r.cx(), y: r.y }
     }
     /// The surface that has the keyboard.

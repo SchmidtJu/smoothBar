@@ -174,6 +174,8 @@ pub struct Bar {
     pub all_screens: bool,
     /// Only with a bar on every screen.
     pub apps_on: AppsOn,
+    /// Islands the bars of the other screens leave out.
+    pub main_only: Vec<Island>,
     /// Open panels beside the bar without moving its islands.
     pub floating_panels: bool,
     pub hide: Hide,
@@ -327,6 +329,7 @@ impl Default for Bar {
             order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
+            main_only: vec![],
             floating_panels: false,
             hide: Hide::Never,
             reserve_space: true,
@@ -472,8 +475,10 @@ mod tests {
         c.bar.icons.insert("app".into(), "C:\\x.png".into());
         c.weather.town = Some(Town { name: "Łódź".into(), region: "PL".into(), lat: 51.7, lon: 19.4 });
         c.bar.pins = Some(vec!["a".into()]);
-        assert!(!Config::parse("[bar]\nall_screens = false").bar.floating_panels);
+        let old = Config::parse("[bar]\nall_screens = false").bar;
+        assert!(!old.floating_panels && old.main_only.is_empty());
         c.bar.floating_panels = true;
+        c.bar.main_only = vec![Island::Pill, Island::ScreenTime];
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
 

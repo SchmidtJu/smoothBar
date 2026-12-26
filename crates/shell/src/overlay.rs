@@ -616,6 +616,11 @@ impl Overlay {
     pub fn island(&self, i: Island) -> Option<Rect> {
         self.bar.iter().find(|b| b.0 == i).map(|b| b.1.rect)
     }
+    /// What a panel of this island opens next to. This screen may show neither it nor the pill; then it is the middle of the edge.
+    pub fn anchor(&self, st: &State, i: Island) -> Rect {
+        let edge = if st.cfg.bar.edge == Edge::Bottom { self.ctx.h } else { 0.0 };
+        self.island(i).or_else(|| self.island(Island::Pill)).unwrap_or(rect(self.ctx.w / 2.0, edge, 0.0, 0.0))
+    }
 
     /// The pointer is over the apps, at `x` in units of the interface, or no longer there.
     pub fn magnify(&self, x: Option<f32>, motion: Motion) {

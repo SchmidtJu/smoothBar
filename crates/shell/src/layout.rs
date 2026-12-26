@@ -18,11 +18,14 @@ pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
     let order = &st.cfg.bar.order;
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
-    let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
+    // An island that is not wanted here still comes for as long as its panel is open.
+    let monitor = ctx.monitor;
+    let here = |i: Island| st.shows(i, monitor) || grown.is_some_and(|g| g.0 == i);
+    let mut items: Vec<_> = order.iter().filter(|i| here(**i)).map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
     // Keep the user's position in the order even when all favourite apps are closed.
     items.retain(|i| i.kind != Island::Tray || i.w > 0.0);
     // The apps take what the others leave.
-    let n = st.tasks_on(ctx.monitor).len();
+    let n = if here(Island::Apps) { st.tasks_on(monitor).len() } else { 0 };
     loop {
         let others: f32 = items.iter().filter(|i| i.kind != Island::Apps).map(|i| i.w + GAP).sum();
         let (least, room) = (10.0 + bar::SLOT, ctx.w - MARGIN * 2.0 - others);
@@ -131,6 +134,25 @@ mod tests {
         }
         let width = bar::size(&st, &sh, ctx, Island::Tray).0;
         assert!(width > 42.0 && width <= ctx.w * 0.2);
+    }
+
+    #[test]
+    fn other_screens_leave_out_what_only_the_main_one_shows() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        let all = islands(&st, &sh, &mut ctx, None);
+        st.cfg.bar.main_only = Island::ALL.iter().copied().filter(|i| *i != Island::Apps).collect();
+        assert_eq!(islands(&st, &sh, &mut ctx, None), all, "the main screen keeps everything");
+        st.main = 1;
+        let v = islands(&st, &sh, &mut ctx, None);
+        assert_eq!(v.iter().map(|i| i.0).collect::<Vec<_>>(), [Island::Apps]);
+        assert!((v[0].1.cx() - ctx.w / 2.0).abs() <= 1.0, "{v:?}");
+        // Start opens there all the same.
+        let v = islands(&st, &sh, &mut ctx, Some((Island::Pill, (456.0, 700.0))));
+        assert_eq!(v.iter().map(|i| i.0).collect::<Vec<_>>(), [Island::Pill, Island::Apps]);
+        assert_eq!((v[0].1.w, v[0].1.h), (456.0, 700.0));
+        st.cfg.bar.main_only = Island::ALL.to_vec();
+        assert!(islands(&st, &sh, &mut ctx, None).is_empty());
     }
 
     #[test]

@@ -83,6 +83,18 @@ pub fn move_item<T>(v: &mut Vec<T>, from: usize, to: usize) {
     }
 }
 
+/// Put `who` right before `next`, or last. Where only the things in `shown` can be seen, nothing changes
+/// as long as `who` keeps its neighbour among them.
+pub fn move_before<T: Copy + PartialEq>(order: &[T], shown: &[T], who: T, next: Option<T>) -> Vec<T> {
+    let mut v = order.to_vec();
+    if order.iter().skip_while(|o| **o != who).skip(1).find(|o| shown.contains(o)).copied() != next {
+        v.retain(|o| *o != who);
+        let at = next.and_then(|k| v.iter().position(|o| *o == k)).unwrap_or(v.len());
+        v.insert(at, who);
+    }
+    v
+}
+
 /// Where a window of that size goes when it is dropped at a point: around it, but never over the
 /// edges of `work`, and no larger than that.
 pub fn land(size: (f32, f32), at: (f32, f32), work: Rect) -> Rect {
@@ -151,5 +163,14 @@ mod tests {
         let mut v = vec![1, 2, 3, 4];
         move_item(&mut v, 0, 2);
         assert_eq!(v, [2, 3, 1, 4]);
+    }
+    #[test]
+    fn what_a_screen_leaves_out_stays_where_it_is() {
+        let all = [1, 2, 3, 4];
+        assert_eq!(move_before(&all, &all, 2, Some(4)), [1, 3, 2, 4]);
+        assert_eq!(move_before(&all, &all, 2, None), [1, 3, 4, 2]);
+        assert_eq!(move_before(&all, &[2], 2, None), all, "alone it has nowhere to go");
+        assert_eq!(move_before(&all, &[2, 4], 2, Some(4)), all);
+        assert_eq!(move_before(&all, &[2, 4], 4, Some(2)), [1, 4, 2, 3]);
     }
 }

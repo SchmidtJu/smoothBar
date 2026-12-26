@@ -556,6 +556,10 @@ impl State {
     pub fn pins(&self) -> &[String] {
         self.cfg.bar.pins.as_deref().unwrap_or(&self.taskbar_pins)
     }
+    /// Whether an island belongs on the bar of a screen.
+    pub fn shows(&self, i: Island, monitor: isize) -> bool {
+        monitor == self.main || !self.cfg.bar.main_only.contains(&i)
+    }
     /// Whether the bar of a screen leaves out what is on the others.
     fn own_only(&self, monitor: isize) -> bool {
         let b = &self.cfg.bar;
@@ -670,6 +674,14 @@ mod tests {
         // With a single bar nothing may go missing.
         st.cfg.bar.all_screens = false;
         assert_eq!(shown(&st, 1), "pin0 a2 b1");
+    }
+    #[test]
+    fn the_main_screen_shows_every_island() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None });
+        st.main = 1;
+        assert!(st.shows(Island::Pill, 1) && st.shows(Island::Pill, 2));
+        st.cfg.bar.main_only = vec![Island::Pill];
+        assert!(st.shows(Island::Pill, 1) && !st.shows(Island::Pill, 2) && st.shows(Island::Apps, 2));
     }
     #[test]
     fn a_holiday_lasts_all_day() {
