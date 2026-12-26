@@ -1,7 +1,9 @@
 //! Volume, outputs, per-app volume, and the live levels behind the music animation.
 #![allow(non_snake_case)] // for `IPolicyConfig`, whose names are not ours
 use crate::util::{process_path, take};
+use crate::wins::process_aumid;
 use crate::Post;
+use std::mem::ManuallyDrop;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::time::Duration;
@@ -10,7 +12,10 @@ use windows::Win32::Devices::Properties::DEVPKEY_Device_FriendlyName;
 use windows::Win32::Foundation::PROPERTYKEY;
 use windows::Win32::Media::Audio::Endpoints::*;
 use windows::Win32::Media::Audio::*;
+use windows::Win32::Media::Multimedia::WAVE_FORMAT_IEEE_FLOAT;
+use windows::Win32::System::Com::StructuredStorage::*;
 use windows::Win32::System::Com::*;
+use windows::Win32::System::Variant::VT_BLOB;
 
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Device {
@@ -259,18 +264,40 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
 pub const BANDS: usize = 5;
 static LISTENING: AtomicU32 = AtomicU32::new(0);
 
-/// Listen to what is being played and report how loud each band is, about 30 times a second.
+/// Whose sound the bars show.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Player {
+    /// What Windows calls it in its media controls.
+    pub app: String,
+    /// Its program, if that is known.
+    pub exe: String,
+    /// The process its window belongs to, if it has one.
+    pub pid: Option<u32>,
+}
+impl Player {
+    /// A player without a window is found by the sound it makes, on whatever output.
+    fn process(&self) -> Option<u32> {
+        self.pid.or_else(|| unsafe {
+            let c = enumerator().ok()?.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE).ok()?;
+            let all = (0..c.GetCount().ok()?).filter_map(|i| controls(&c.Item(i).ok()?).ok()).flatten();
+            all.filter_map(|(s, _, exe)| Some((s.GetProcessId().ok()?, exe))).find(|(pid, exe)| self.is(exe, || process_aumid(*pid))).map(|(pid, _)| pid)
+        })
+    }
+    fn is(&self, exe: &str, aumid: impl FnOnce() -> Option<String>) -> bool {
+        let same = |a: &str, b: &str| !a.is_empty() && a.eq_ignore_ascii_case(b);
+        same(&self.exe, exe) || same(&self.app, exe.rsplit('\\').next().unwrap_or("")) || aumid().is_some_and(|a| same(&self.app, &a))
+    }
+}
+
+/// Listen to what `player` plays and report how loud each band is, about 30 times a second.
 /// Only the loudness leaves this function; the sound itself is thrown away.
-pub fn listen(post: Post<[f32; BANDS]>) {
+pub fn listen(player: Player, post: Post<[f32; BANDS]>) {
     let me = LISTENING.fetch_add(1, Relaxed) + 1;
     crate::util::thread("levels", move || {
-        let mut from = None;
         while LISTENING.load(Relaxed) == me {
-            from = capture(me, &post, from).unwrap_or(None);
-            if from.is_none() {
-                // The output may vanish; start over with whatever is there.
-                std::thread::sleep(Duration::from_millis(500));
-            }
+            // The player or the output may vanish; start over with whatever is there.
+            let _ = capture(me, &player, &post);
+            std::thread::sleep(Duration::from_millis(500));
         }
     });
 }
@@ -278,54 +305,50 @@ pub fn stop_listening() {
     LISTENING.fetch_add(1, Relaxed);
 }
 
-/// An output, its meter, and how loud it has been lately.
-struct Output {
-    device: IMMDevice,
-    id: String,
-    meter: IAudioMeterInformation,
-    volume: IAudioEndpointVolume,
-    loud: f32,
-}
-impl Output {
-    /// How loud it is for the one who hears it; the meter does not know the volume.
-    fn heard(&self) -> Result<f32> {
-        unsafe { Ok(if self.volume.GetMute()?.as_bool() { 0.0 } else { self.meter.GetPeakValue()? * factor(&self.volume)? }) }
+#[implement(IActivateAudioInterfaceCompletionHandler)]
+struct Ready(Sender<()>);
+impl IActivateAudioInterfaceCompletionHandler_Impl for Ready_Impl {
+    fn ActivateCompleted(&self, _: Ref<IActivateAudioInterfaceAsyncOperation>) -> Result<()> {
+        let _ = self.0.send(());
+        Ok(())
     }
 }
-/// What the volume of an output does to the samples.
-fn factor(v: &IAudioEndpointVolume) -> Result<f32> {
-    Ok(10f32.powf(unsafe { v.GetMasterVolumeLevel()? } / 20.0))
-}
-fn outputs(e: &IMMDeviceEnumerator) -> Result<Vec<Output>> {
+/// The sound of one process and its children, whichever output it goes to. Windows 10 before 2004 cannot do that.
+fn tap(pid: u32, f: &WAVEFORMATEX) -> Result<IAudioClient> {
     unsafe {
-        let c = e.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?;
-        let one = |i| -> Result<Output> {
-            let device = c.Item(i)?;
-            Ok(Output { id: take(device.GetId()?), meter: device.Activate(CLSCTX_ALL, None)?, volume: device.Activate(CLSCTX_ALL, None)?, device, loud: 0.0 })
+        let mut want = AUDIOCLIENT_ACTIVATION_PARAMS {
+            ActivationType: AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
+            Anonymous: AUDIOCLIENT_ACTIVATION_PARAMS_0 {
+                ProcessLoopbackParams: AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS { TargetProcessId: pid, ProcessLoopbackMode: PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE },
+            },
         };
-        // One that fails, perhaps just unplugged, must not hide the others.
-        Ok((0..c.GetCount()?).filter_map(|i| one(i).ok()).collect())
+        let blob = BLOB { cbSize: size_of_val(&want) as u32, pBlobData: &mut want as *mut _ as _ };
+        // Dropping it would free `want`, which is not on the heap.
+        let v =
+            ManuallyDrop::new(PROPVARIANT { Anonymous: PROPVARIANT_0 { Anonymous: ManuallyDrop::new(PROPVARIANT_0_0 { vt: VT_BLOB, Anonymous: PROPVARIANT_0_0_0 { blob }, ..Default::default() }) } });
+        let (tx, rx) = channel();
+        let done: IActivateAudioInterfaceCompletionHandler = Ready(tx).into();
+        let op = ActivateAudioInterfaceAsync(VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, &IAudioClient::IID, Some(&*v), &done)?;
+        // Without an end to the wait the memory would have to outlive this function.
+        let _ = rx.recv();
+        let (mut r, mut c) = (HRESULT(0), None);
+        op.GetActivateResult(&mut r, &mut c)?;
+        r.ok()?;
+        let c: IAudioClient = c.ok_or(Error::empty())?.cast()?;
+        c.Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, 2_000_000, 0, f, None)?;
+        Ok(c)
     }
-}
-/// The output to move to. It has to be clearly louder, or two that play the same would take turns.
-fn louder(loud: &[f32], now: Option<usize>) -> Option<usize> {
-    let top = (0..loud.len()).max_by(|a, b| loud[*a].total_cmp(&loud[*b]))?;
-    (loud[top] > (2.0 * now.map_or(0.0, |i| loud[i])).max(0.0001)).then_some(top)
 }
 
 const N: usize = 1024;
-/// Listens to `from`, or else to the default output, until another one is louder; returns that one.
-fn capture(me: u32, post: &Post<[f32; BANDS]>, from: Option<IMMDevice>) -> Result<Option<IMMDevice>> {
+fn capture(me: u32, player: &Player, post: &Post<[f32; BANDS]>) -> Result<()> {
     unsafe {
-        let e = enumerator()?;
-        let d = match from {
-            Some(d) => d,
-            None => e.GetDefaultAudioEndpoint(eRender, eMultimedia)?,
-        };
-        let id = take(d.GetId()?);
-        let volume: IAudioEndpointVolume = d.Activate(CLSCTX_ALL, None)?;
-        // Unless the hardware does it, the volume is already in what we hear, and bars would be flat when it is low.
-        let soft = volume.QueryHardwareSupport()? & ENDPOINT_HARDWARE_SUPPORT_VOLUME == 0;
+        let f = WAVEFORMATEX { wFormatTag: WAVE_FORMAT_IEEE_FLOAT as u16, nChannels: 2, nSamplesPerSec: 48000, nAvgBytesPerSec: 48000 * 8, nBlockAlign: 8, wBitsPerSample: 32, cbSize: 0 };
+        if let Some(c) = player.process().and_then(|pid| tap(pid, &f).ok()) {
+            return pump(me, post, &c, 2, 48000.0);
+        }
+        // Nobody knows who plays: take all there is on the default output.
+        let d = enumerator()?.GetDefaultAudioEndpoint(eRender, eMultimedia)?;
         let c: IAudioClient = d.Activate(CLSCTX_ALL, None)?;
         let f = c.GetMixFormat()?;
         let (channels, rate, bits) = ((*f).nChannels as usize, (*f).nSamplesPerSec as f32, (*f).wBitsPerSample);
@@ -334,28 +357,28 @@ fn capture(me: u32, post: &Post<[f32; BANDS]>, from: Option<IMMDevice>) -> Resul
         r?;
         // The shared mix is always 32-bit float.
         if bits != 32 || channels == 0 {
-            return Ok(None);
+            return Ok(());
         }
+        pump(me, post, &c, channels, rate)
+    }
+}
+fn pump(me: u32, post: &Post<[f32; BANDS]>, c: &IAudioClient, channels: usize, rate: f32) -> Result<()> {
+    unsafe {
         let cap: IAudioCaptureClient = c.GetService()?;
         c.Start()?;
         let mut ring = vec![0f32; N];
         let mut at = 0;
         let mut out = [0f32; BANDS];
         let mut quiet = 0;
-        let mut all = outputs(&e)?;
-        for turn in 1u32.. {
+        while LISTENING.load(Relaxed) == me {
             std::thread::sleep(Duration::from_millis(33));
-            if LISTENING.load(Relaxed) != me {
-                break;
-            }
-            let gain = if soft { 1.0 / factor(&volume)? } else { 1.0 };
             let mut any = false;
             while cap.GetNextPacketSize()? > 0 {
                 let (mut p, mut n, mut flags) = (std::ptr::null_mut(), 0u32, 0u32);
                 cap.GetBuffer(&mut p, &mut n, &mut flags, None, None)?;
                 let silent = flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 || p.is_null();
                 for i in 0..n as usize {
-                    let s = if silent { 0.0 } else { (0..channels).map(|k| *(p as *const f32).add(i * channels + k)).sum::<f32>() / channels as f32 * gain };
+                    let s = if silent { 0.0 } else { (0..channels).map(|k| *(p as *const f32).add(i * channels + k)).sum::<f32>() / channels as f32 };
                     ring[at] = s;
                     at = (at + 1) % N;
                 }
@@ -371,22 +394,8 @@ fn capture(me: u32, post: &Post<[f32; BANDS]>, from: Option<IMMDevice>) -> Resul
             if quiet < 4 {
                 post(out);
             }
-            if quiet > 0 && quiet % 30 == 0 {
-                // The sound may have gone to an output that was plugged in just now.
-                all = outputs(&e)?;
-            }
-            if turn % 10 == 0 {
-                for o in &mut all {
-                    o.loud += (o.heard().unwrap_or(0.0) - o.loud) * 0.3;
-                }
-                let loud: Vec<f32> = all.iter().map(|o| o.loud).collect();
-                if let Some(i) = louder(&loud, all.iter().position(|o| o.id == id)) {
-                    return Ok(Some(all.swap_remove(i).device));
-                }
-            }
         }
-        c.Stop()?;
-        Ok(None)
+        c.Stop()
     }
 }
 
@@ -442,14 +451,13 @@ fn fft(re: &mut [f32], im: &mut [f32]) {
 mod tests {
     use super::*;
     #[test]
-    fn the_bars_follow_the_louder_output() {
-        assert_eq!(louder(&[0.0, 0.3], Some(0)), Some(1));
-        assert_eq!(louder(&[0.0, 0.3], None), Some(1));
-        // Nearly the same, itself the loudest, or nothing but silence: stay.
-        assert_eq!(louder(&[0.2, 0.3], Some(0)), None);
-        assert_eq!(louder(&[0.0, 0.3], Some(1)), None);
-        assert_eq!(louder(&[0.0, 0.0], Some(0)), None);
-        assert_eq!(louder(&[], None), None);
+    fn a_player_without_a_window_is_known_by_its_program_or_its_id() {
+        let p = |app: &str, exe: &str| Player { app: app.into(), exe: exe.into(), pid: None };
+        assert!(p("Chrome", r"C:\Chrome\chrome.exe").is(r"c:\chrome\Chrome.exe", || None));
+        assert!(p("Spotify.exe", "").is(r"C:\Spotify\Spotify.exe", || None));
+        assert!(p("Music_x!App", "").is(r"C:\WindowsApps\Music.exe", || Some("Music_x!App".into())));
+        assert!(!p("Chrome", r"C:\Chrome\chrome.exe").is(r"C:\Games\PathOfExile.exe", || None));
+        assert!(!p("", "").is("", || Some(String::new())));
     }
     #[test]
     fn a_tone_lights_up_its_band() {

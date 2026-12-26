@@ -559,6 +559,14 @@ impl State {
     pub fn app(&self, id: &str) -> Option<&os::apps::App> {
         self.apps.iter().find(|a| a.id == id)
     }
+    /// Who plays the current track. A window tells the process; without one there is still the program.
+    pub fn player(&self) -> os::audio::Player {
+        let app = self.track.as_ref().map_or("", |t| t.app.as_str());
+        let windows = self.wins.iter().filter_map(|w| Some((self.owner.get(&w.hwnd)?.as_str(), w.aumid.as_str(), w.exe.as_str())));
+        let task = smooth_core::tasks::media_owner(app, windows);
+        let pid = task.and_then(|t| self.wins.iter().find(|w| self.owner.get(&w.hwnd).is_some_and(|o| o == t))).map(|w| w.pid);
+        os::audio::Player { app: app.into(), exe: self.app(app).map(|a| a.target.clone()).unwrap_or_default(), pid }
+    }
     pub fn pins(&self) -> &[String] {
         self.cfg.bar.pins.as_deref().unwrap_or(&self.taskbar_pins)
     }
@@ -754,6 +762,33 @@ mod tests {
         assert_eq!(faces(&st), quiet);
         st.code = code(30, true);
         assert_eq!(faces(&st)[0], Island::Pill);
+    }
+    #[test]
+    fn the_player_is_the_process_behind_its_window() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None });
+        let exe = r"C:\Chrome\chrome.exe";
+        st.apps = vec![os::apps::App { id: "Chrome".into(), target: exe.into(), ..Default::default() }];
+        st.track = Some(os::media::Track {
+            app: "Chrome".into(),
+            title: String::new(),
+            artist: String::new(),
+            cover: None,
+            playing: true,
+            position: 0.0,
+            duration: 0.0,
+            at: Instant::now(),
+            can_next: false,
+            can_prev: false,
+            can_seek: false,
+            sources: 1,
+        });
+        let win = |hwnd, exe: &str, pid| os::wins::Win { hwnd, title: String::new(), aumid: String::new(), exe: exe.into(), pid, minimized: false, monitor: 1 };
+        st.wins = vec![win(1, r"C:\Games\game.exe", 7), win(2, exe, 8)];
+        st.owner = [(1, "game".to_string()), (2, "Chrome".to_string())].into();
+        assert_eq!(st.player(), os::audio::Player { app: "Chrome".into(), exe: exe.into(), pid: Some(8) });
+        // Closed to the tray it still plays.
+        st.wins.pop();
+        assert_eq!(st.player(), os::audio::Player { app: "Chrome".into(), exe: exe.into(), pid: None });
     }
     #[test]
     fn a_holiday_lasts_all_day() {
