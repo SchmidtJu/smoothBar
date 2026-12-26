@@ -308,6 +308,9 @@ pub struct Code {
     pub until: Instant,
 }
 
+/// How long a login code is offered.
+pub const CODE: Duration = Duration::from_secs(45);
+
 /// A screenshot the pill has on offer.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shot {
@@ -561,7 +564,38 @@ impl State {
     }
     /// Whether an island belongs on the bar of a screen.
     pub fn shows(&self, i: Island, monitor: isize) -> bool {
-        monitor == self.main || !self.cfg.bar.main_only.contains(&i)
+        if monitor == self.main {
+            i != Island::Pill || self.cfg.bar.main_pill
+        } else {
+            !self.cfg.bar.main_only.contains(&i)
+        }
+    }
+    /// Has the pill something to say that is worth coming out for? Over a video only the volume is.
+    pub fn news(&self, full: bool) -> bool {
+        let now = Instant::now();
+        let on = |t: Option<Instant>| t.is_some_and(|t| t > now);
+        on(self.volume_until) || !full && (on(self.shot.map(|s| s.until)) || on(self.toast.as_ref().map(|t| t.until)) || on(self.code_is_news()))
+    }
+    /// Until when a code is worth it: it is offered for longer than anyone wants the pill in the way.
+    pub fn code_is_news(&self) -> Option<Instant> {
+        let c = self.code.as_ref()?;
+        Some(if c.copied { c.until } else { c.until.min(c.until - CODE + Duration::from_secs(self.cfg.alerts.seconds as u64)) })
+    }
+    /// The island that tells what is new on a screen.
+    pub fn voice(&self, monitor: isize) -> Island {
+        if monitor == self.main && !self.cfg.bar.main_pill {
+            Island::Status
+        } else {
+            Island::Pill
+        }
+    }
+    /// What an island shows right now: the clock has the face of the pill while it speaks for it.
+    pub fn face(&self, i: Island, monitor: isize) -> Island {
+        if i == Island::Status && self.voice(monitor) == i && self.news(false) {
+            Island::Pill
+        } else {
+            i
+        }
     }
     /// Where the islands of a screen are.
     pub fn zones(&self, monitor: isize) -> Zones {
@@ -593,6 +627,8 @@ impl State {
         let now = Instant::now();
         let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now);
         let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
+        // With an island of its own, the music is not told twice.
+        let track = self.track.as_ref().filter(|_| !self.cfg.bar.order.contains(&Island::Media));
         if self.volume_until.is_some_and(|t| t > now) {
             Pill::Volume
         } else if shot.is_some() && shot > toast {
@@ -604,13 +640,13 @@ impl State {
             Pill::Code
         } else if self.timer.is_some() {
             Pill::Timer
-        } else if self.track.as_ref().is_some_and(|t| t.playing) {
+        } else if track.is_some_and(|t| t.playing) {
             Pill::Media
         } else if let Some(i) = self.next_event() {
             Pill::Next(i)
         } else if !self.busy_agents().is_empty() {
             Pill::Agents
-        } else if self.track.is_some() {
+        } else if track.is_some() {
             Pill::Media
         } else {
             Pill::Idle
@@ -689,6 +725,35 @@ mod tests {
         assert!(st.shows(Island::Pill, 1) && st.shows(Island::Pill, 2));
         st.cfg.bar.main_only = vec![Island::Pill];
         assert!(st.shows(Island::Pill, 1) && !st.shows(Island::Pill, 2) && st.shows(Island::Apps, 2));
+    }
+    #[test]
+    fn the_clock_speaks_for_a_pill_that_is_off() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None });
+        st.main = 1;
+        let faces = |st: &State| [st.face(Island::Status, 1), st.face(Island::Status, 2)];
+        let soon = Instant::now() + Duration::from_secs(60);
+        let quiet = [Island::Status; 2];
+        st.volume_until = Some(soon);
+        assert_eq!((st.voice(1), st.voice(2), faces(&st)), (Island::Pill, Island::Pill, quiet));
+        st.cfg.bar.main_pill = false;
+        assert!(!st.shows(Island::Pill, 1) && st.shows(Island::Pill, 2) && st.shows(Island::Status, 1));
+        assert_eq!((st.voice(1), st.voice(2)), (Island::Status, Island::Pill));
+        assert_eq!(faces(&st), [Island::Pill, Island::Status]);
+        assert_eq!(st.face(Island::Media, 1), Island::Media);
+        st.volume_until = None;
+        assert_eq!(faces(&st), quiet);
+        // What the pill shows for good is no news.
+        st.timer = Some(Timer { total: 600, ends: soon, paused: None, focus: false });
+        assert_eq!(faces(&st), quiet);
+        // A code is, at first, and once more when it was copied.
+        let code = |age: u64, copied| Some(Code { digits: "482913".into(), from: String::new(), copied, until: Instant::now() + CODE - Duration::from_secs(age) });
+        st.code = code(1, false);
+        assert_eq!(faces(&st)[0], Island::Pill);
+        assert!(st.news(false) && !st.news(true));
+        st.code = code(st.cfg.alerts.seconds as u64 + 1, false);
+        assert_eq!(faces(&st), quiet);
+        st.code = code(30, true);
+        assert_eq!(faces(&st)[0], Island::Pill);
     }
     #[test]
     fn a_holiday_lasts_all_day() {

@@ -13,7 +13,7 @@ written in Rust, drawn by the compositor that Windows itself uses. No browser en
 ## What it does
 
 **The bar** has one island per thing: apps, date and weather, memory, processor, disks, network, AI plan limits, GitHub
-activity, screen time, wallpaper. Drag islands and apps to reorder them, or an island to either end of the screen, where
+activity, screen time, wallpaper, what is playing with a button to pause it. Drag islands and apps to reorder them, or an island to either end of the screen, where
 it stays. Icons grow under the pointer, windows show live previews that can be dragged to where the window should go, a
 program that wants you turns amber. The bar appears on every screen, at the bottom or at the top. Each screen keeps its
 own arrangement, and what was not moved to an end is always in the middle. It can hide by itself, always or only
@@ -29,7 +29,8 @@ light up from the point of the click, islands rise to meet the pointer. There is
 three speeds.
 
 **The pill** in the middle shows what matters now: the music with a live sound wave, a running timer, the next event, a
-notification, a volume change, a microphone or camera in use, a login code to copy. Click it and it becomes the home panel:
+notification, a volume change, a microphone or camera in use, a login code to copy. Click it and it becomes the home panel.
+A click on the date opens the same panel right above it, and the bar stays as it is. It holds:
 
 - player with seeking, timer and focus mode;
 - stash: the last things you copied, and files you dropped on the pill, ready to be dragged out again into any program;
@@ -84,7 +85,11 @@ If the bar is at the top, panels open below it. Turn the switch off to let the i
 
 To show the bar on the main monitor alone, turn off *Settings → Bar → On every screen*. With a bar on every screen, *Open apps* below it chooses
 whether each shows all open apps or only those with a window on that screen. *On the other screens* further down
-chooses the islands there; the main monitor always has all of them.
+chooses the islands there; the main monitor always has all of them, except for the pill if you want.
+
+To do without the pill on the main monitor, turn off *Settings → Bar → Islands → Pill on the main screen*. Notifications, the volume,
+login codes and screenshots then take the place of the clock for a few seconds. For the music, turn on the *Media* island in the same place;
+a timer is in the home panel, a click on the date away.
 
 To keep a notification-area icon on the bar, open quick settings and choose *Pin icons* beside *In the background*.
 You can also use *Settings → Bar → Tray icons*. Pinned icons appear together while their apps are running.

@@ -3,7 +3,7 @@
 use crate::app::{file, App, Tick};
 use crate::icons::BIG;
 use crate::jobs::Copied;
-use crate::overlay::Slot;
+use crate::overlay::{Overlay, Slot};
 use crate::state::*;
 use crate::surface::Place;
 use crate::take::{self, Load};
@@ -11,7 +11,6 @@ use crate::ui::Ui;
 use crate::views::{clips, topic};
 use crate::win;
 use smooth_compose::Bitmap;
-use smooth_core::config::Island;
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::rect;
@@ -334,7 +333,7 @@ impl App {
         self.dirty |= topic::PILL;
         for screen in &mut self.screens {
             if screen.end_flight() {
-                screen.land(Island::Pill, self.motion);
+                screen.land(self.st.voice(screen.m.id), self.motion);
             }
         }
     }
@@ -351,7 +350,8 @@ impl App {
     pub fn shot_expires(&mut self) {
         let now = Instant::now();
         let Some(s) = self.st.shot.filter(|s| s.until <= now) else { return };
-        let looking = self.panel() == Some(&What::Shot) || self.taking.is_some() || matches!(self.hover, Some((_, Slot::Bar(Island::Pill), _)));
+        let pointed = |s: &Overlay| matches!(self.hover, Some((w, Slot::Bar(i), _)) if w == s.input && i == self.st.voice(s.m.id));
+        let looking = self.panel() == Some(&What::Shot) || self.taking.is_some() || self.screens.iter().any(pointed);
         if looking {
             self.st.shot = Some(Shot { until: now + LINGER, ..s });
         } else {

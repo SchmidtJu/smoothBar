@@ -184,6 +184,17 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 _ => What::Quick(Quick::Tray),
             }
         }
+        "media-bar" | "clock-toast" => {
+            st.cfg.bar.order.retain(|i| !matches!(i, Island::Wallpaper | Island::Github | Island::Ai));
+            st.cfg.bar.order.push(Island::Media);
+            st.code = None;
+            if name == "clock-toast" {
+                // The pictures are of monitor 1.
+                (st.main, st.cfg.bar.main_pill) = (1, false);
+                st.toast = st.notes.first().map(|n| Toast { note: n.clone(), until: Instant::now() + Duration::from_secs(60), to: To::Sender });
+            }
+            return Some(vec![]);
+        }
         "wifi" => What::Quick(Quick::Wifi),
         "bluetooth" => What::Quick(Quick::Bluetooth),
         "mixer" | "mixer-empty" => {
@@ -461,7 +472,7 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
                 let all = layout::islands(st, sh, &mut ctx, None);
                 for (i, r) in all {
                     let r = r.offset(0.0, h - ctx.h);
-                    let what = What::Island(i);
+                    let what = What::Island(st.face(i, ctx.monitor));
                     glass(p, st, r, views::radius(&what, r.h));
                     view(p, st, ctx, &what, r);
                 }
