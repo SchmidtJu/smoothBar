@@ -191,7 +191,7 @@ pub struct App {
     pub revealed: Option<isize>,
     pub game: bool,
     visible: bool,
-    listening: bool,
+    listening: Option<audio::Player>,
     used: (String, i64),
     /// The last notification shown, and when.
     said: (String, Instant),
@@ -291,7 +291,7 @@ impl App {
             revealed: None,
             game: false,
             visible: true,
-            listening: false,
+            listening: None,
             used: (String::new(), util::now()),
             said: (String::new(), Instant::now()),
             failed: 0,
@@ -494,10 +494,11 @@ impl App {
             self.at(Tick::Pill, t);
         }
         let dance = self.visible && !self.game && playing && !self.motion.reduced && self.screens.iter().any(|s| s.has_wave());
-        if dance != self.listening {
-            self.listening = dance;
-            if dance {
-                audio::listen(self.link.post(Msg::Levels));
+        let player = dance.then(|| self.st.player());
+        if player != self.listening {
+            self.listening = player.clone();
+            if let Some(p) = player {
+                audio::listen(p, self.link.post(Msg::Levels));
             } else {
                 audio::stop_listening();
                 for s in &self.screens {
