@@ -299,7 +299,7 @@ fn song(f: &mut Flow, st: &State, t: &Track) {
         }
     });
     f.gap(14.0);
-    f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), music_color(st))));
+    f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), c.accent)));
 }
 
 fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
