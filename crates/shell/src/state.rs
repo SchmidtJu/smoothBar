@@ -2,7 +2,7 @@
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, AppsOn, Config, Island};
+use smooth_core::config::{Agents, AppsOn, Config, Island, Zones};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
@@ -419,6 +419,8 @@ pub struct State {
     pub monitor: isize,
     /// The main one of the screens with a bar.
     pub main: isize,
+    /// Monitor → the name its arrangement is kept under.
+    pub keys: HashMap<isize, String>,
     pub claude_ready: bool,
     pub autostart: bool,
 }
@@ -499,6 +501,7 @@ impl State {
             switch: vec![],
             monitor: 0,
             main: 0,
+            keys: Default::default(),
             claude_ready: false,
             autostart: false,
         }
@@ -559,6 +562,10 @@ impl State {
     /// Whether an island belongs on the bar of a screen.
     pub fn shows(&self, i: Island, monitor: isize) -> bool {
         monitor == self.main || !self.cfg.bar.main_only.contains(&i)
+    }
+    /// Where the islands of a screen are.
+    pub fn zones(&self, monitor: isize) -> Zones {
+        self.cfg.bar.zones(self.keys.get(&monitor).map_or("", |k| k))
     }
     /// Whether the bar of a screen leaves out what is on the others.
     fn own_only(&self, monitor: isize) -> bool {

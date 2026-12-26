@@ -1,6 +1,7 @@
 //! The mouse and the keyboard.
 use crate::acts::At;
 use crate::app::{App, Tick};
+use crate::layout::{GAP, MARGIN};
 use crate::overlay::{Cargo, Panel, Side, Slot};
 use crate::state::*;
 use crate::surface::{Place, Poke};
@@ -11,7 +12,7 @@ use crate::win::{self, Button, Ev};
 use smooth_core::config::{Bar, Island};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::i18n::tr;
-use smooth_core::layout::{drop_index, move_before, move_item};
+use smooth_core::layout::{drop_index, move_item, zone_at, Zone};
 use smooth_core::{rect, Rect};
 use smooth_platform::{audio, clipboard, keys, util, wins};
 use std::sync::atomic::Ordering::Relaxed;
@@ -583,12 +584,18 @@ impl App {
     fn drag_island(&mut self, n: usize, i: Island, x: f32) {
         self.shown.held = Some((i, x));
         self.dirty |= topic::VIEW;
-        // The first island to the right of the pointer comes after it.
-        let next = self.screens[n].bar.iter().filter(|b| b.0 != i && b.1.rect.cx() > x).min_by(|a, b| a.1.rect.x.total_cmp(&b.1.rect.x)).map(|b| b.0);
-        let shown: Vec<Island> = self.screens[n].bar.iter().map(|b| b.0).collect();
-        let order = move_before(&self.st.cfg.bar.order, &shown, i, next);
-        if order != self.st.cfg.bar.order {
-            self.set(|c| c.bar.order = order);
+        let s = &self.screens[n];
+        let was = &self.st.zones(s.m.id);
+        let others = |z: Zone| s.bar.iter().filter(move |b| b.0 != i && was.of(b.0) == z);
+        let sums = [Zone::Left, Zone::Middle, Zone::Right].map(|z| others(z).map(|b| b.1.rect.w + GAP).sum::<f32>());
+        let to = zone_at(x, sums, s.ctx.w, GAP, MARGIN);
+        // The first island of the zone to the right of the pointer comes after it.
+        let next = others(to).filter(|b| b.1.rect.cx() > x).min_by(|a, b| a.1.rect.x.total_cmp(&b.1.rect.x)).map(|b| b.0);
+        let shown: Vec<Island> = s.bar.iter().map(|b| b.0).collect();
+        let (key, mut zones) = (s.m.key.clone(), was.clone());
+        zones.put(i, to, &shown, next);
+        if zones != *was {
+            self.set(|c| drop(c.bar.screens.insert(key, zones)));
         }
     }
 

@@ -1,6 +1,7 @@
 //! Settings. One TOML file; anything missing or wrong falls back to its default.
 use crate::color::Color;
 use crate::feeds::Town;
+use crate::layout::{move_before, Zone};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -116,6 +117,40 @@ impl Island {
     }
 }
 
+/// The islands of one screen: at its left end, in the middle, at its right end.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Zones {
+    pub left: Vec<Island>,
+    pub middle: Vec<Island>,
+    pub right: Vec<Island>,
+}
+impl Zones {
+    fn lists(&mut self) -> [&mut Vec<Island>; 3] {
+        [&mut self.left, &mut self.middle, &mut self.right]
+    }
+    pub fn of(&self, i: Island) -> Zone {
+        match () {
+            _ if self.left.contains(&i) => Zone::Left,
+            _ if self.right.contains(&i) => Zone::Right,
+            _ => Zone::Middle,
+        }
+    }
+    /// From left to right.
+    pub fn all(&self) -> Vec<Island> {
+        [&self.left[..], &self.middle, &self.right].concat()
+    }
+    /// Move an island into a zone, right before `next` or last. See `move_before` for `shown`.
+    pub fn put(&mut self, who: Island, to: Zone, shown: &[Island], next: Option<Island>) {
+        let mut lists = self.lists();
+        if !lists[to as usize].contains(&who) {
+            lists.iter_mut().for_each(|l| l.retain(|i| *i != who));
+            lists[to as usize].push(who);
+        }
+        *lists[to as usize] = move_before(lists[to as usize], shown, who, next);
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -170,7 +205,10 @@ pub struct Look {
 #[serde(default)]
 pub struct Bar {
     pub edge: Edge,
+    /// The islands that are switched on, and how a screen has them until some are moved there.
     pub order: Vec<Island>,
+    /// Where they are on the screens on which they were moved, by `Monitor::key`. Ask `zones`.
+    pub screens: BTreeMap<String, Zones>,
     pub all_screens: bool,
     /// Only with a bar on every screen.
     pub apps_on: AppsOn,
@@ -207,6 +245,18 @@ impl Bar {
                 self.order.insert(at, Island::Tray);
             }
         }
+    }
+    /// Where the islands of a screen are. Those that are switched off keep their place in it.
+    pub fn zones(&self, screen: &str) -> Zones {
+        let mut z = self.screens.get(screen).cloned().unwrap_or_default();
+        let mut seen = std::collections::HashSet::new();
+        z.lists().into_iter().for_each(|l| l.retain(|i| seen.insert(*i)));
+        // One that is new here comes before the one it precedes in the order.
+        for (n, i) in self.order.iter().enumerate().rev().filter(|(_, i)| !seen.contains(i)) {
+            let next = self.order.get(n + 1).copied();
+            z.put(*i, next.map_or(Zone::Middle, |k| z.of(k)), &[], next);
+        }
+        z
     }
 }
 
@@ -327,6 +377,7 @@ impl Default for Bar {
         Self {
             edge: Edge::Bottom,
             order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
+            screens: BTreeMap::new(),
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             main_only: vec![],
@@ -479,6 +530,7 @@ mod tests {
         assert!(!old.floating_panels && old.main_only.is_empty());
         c.bar.floating_panels = true;
         c.bar.main_only = vec![Island::Pill, Island::ScreenTime];
+        c.bar.screens.insert(r"\\?\DISPLAY#GSM5B7F#5&1&0&UID4352#{e6f0}".into(), Zones { right: vec![Island::Status], ..Default::default() });
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
 
@@ -498,6 +550,33 @@ mod tests {
         c.bar.toggle_tray_pin("app:chat:1");
         assert_eq!(c.bar.order.last(), Some(&Island::Tray));
         assert_eq!(c.bar.order.iter().filter(|i| **i == Island::Tray).count(), 1);
+    }
+    #[test]
+    fn each_screen_keeps_its_own_arrangement() {
+        use Island::*;
+        let mut b = Config::parse("[bar]\norder = [\"cpu\", \"status\", \"pill\", \"apps\"]").bar;
+        assert_eq!(b.zones("a"), Zones { middle: b.order.clone(), ..Default::default() });
+        let mut z = b.zones("a");
+        z.put(Status, Zone::Right, &b.order, None);
+        z.put(Cpu, Zone::Right, &b.order, Some(Status));
+        b.screens.insert("a".into(), z.clone());
+        assert_eq!(b.zones("a"), Zones { left: vec![], middle: vec![Pill, Apps], right: vec![Cpu, Status] });
+        assert_eq!(b.zones("b").middle, b.order);
+        // Off and on again, it is where it was.
+        b.order.retain(|i| *i != Cpu);
+        assert_eq!(b.zones("a"), z);
+        b.order.push(Cpu);
+        assert_eq!(b.zones("a"), z);
+        // What is new comes beside its neighbour, or last in the middle.
+        b.toggle_tray_pin("app:chat:1");
+        b.order.push(Disk);
+        assert_eq!(b.zones("a"), Zones { left: vec![], middle: vec![Pill, Apps, Disk], right: vec![Cpu, Tray, Status] });
+        z.put(Status, Zone::Middle, &b.order, Some(Pill));
+        z.put(Cpu, Zone::Left, &b.order, None);
+        assert_eq!((z.all(), z.of(Cpu), z.of(Status)), (vec![Cpu, Status, Pill, Apps], Zone::Left, Zone::Middle));
+        // By hand, one can be named twice.
+        b.screens.insert("a".into(), Zones { left: vec![Pill, Pill], right: vec![Pill, Apps], ..Default::default() });
+        assert_eq!(b.zones("a").all().iter().filter(|i| **i == Pill).count(), 1);
     }
     #[test]
     fn one_bad_value_costs_one_value() {

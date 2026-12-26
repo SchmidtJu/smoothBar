@@ -170,12 +170,20 @@ pub fn system_look() -> SystemLook {
 pub struct Monitor {
     pub id: isize,
     pub name: String,
+    /// Names the screen and its socket, also after a restart, which `name` does not.
+    pub key: String,
     pub x: i32,
     pub y: i32,
     pub w: i32,
     pub h: i32,
     pub scale: f32,
     pub primary: bool,
+}
+/// `\\?\DISPLAY#…` for `\\.\DISPLAY1`; the same name back if Windows does not say.
+fn monitor_key(name: &str) -> String {
+    let mut d = DISPLAY_DEVICEW { cb: size_of::<DISPLAY_DEVICEW>() as u32, ..Default::default() };
+    let ok = unsafe { EnumDisplayDevicesW(&HSTRING::from(name), 0, &mut d, EDD_GET_DEVICE_INTERFACE_NAME) }.as_bool();
+    Some(text(&d.DeviceID)).filter(|k| ok && !k.is_empty()).unwrap_or_else(|| name.into())
 }
 pub fn monitors() -> Vec<Monitor> {
     unsafe extern "system" fn add(m: HMONITOR, _: HDC, _: *mut RECT, l: LPARAM) -> BOOL {
@@ -187,9 +195,11 @@ pub fn monitors() -> Vec<Monitor> {
                 let (mut dx, mut dy) = (96, 96);
                 let _ = GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
                 let r = i.monitorInfo.rcMonitor;
+                let name = text(&i.szDevice);
                 out.push(Monitor {
                     id: m.0 as isize,
-                    name: text(&i.szDevice),
+                    key: monitor_key(&name),
+                    name,
                     x: r.left,
                     y: r.top,
                     w: r.right - r.left,

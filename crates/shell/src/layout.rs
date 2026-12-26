@@ -4,7 +4,7 @@ use crate::ui::Ctx;
 use crate::views::bar;
 use smooth_compose::painter::Shared;
 use smooth_core::config::{Edge, Island};
-use smooth_core::layout::{fit_apps, grow, row, Item, Placed};
+use smooth_core::layout::{fit_apps, grow, row, Item, Placed, Zone};
 use smooth_core::{rect, Rect};
 use std::cmp::Ordering;
 
@@ -16,7 +16,9 @@ pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
 /// Places in units of the interface, on a screen of `w`×`h` such units. Fills in `ctx.apps`.
 /// `grown`: an island that has turned into a panel of that size; the others make room for it.
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
-    let order = &st.cfg.bar.order;
+    let zones = st.zones(ctx.monitor);
+    let mut order = zones.all();
+    order.retain(|i| st.cfg.bar.order.contains(i));
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
     // An island that is not wanted here still comes for as long as its panel is open.
     let monitor = ctx.monitor;
@@ -41,14 +43,16 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     for i in items.iter_mut().filter(|i| i.kind == Island::Apps) {
         i.w = bar::size(st, sh, *ctx, Island::Apps).0;
     }
-    let mut placed = row(&items, ctx.w, GAP);
+    let [left, middle, right] = [Zone::Left, Zone::Middle, Zone::Right].map(|z| items.iter().filter(|i| zones.of(i.kind) == z).copied().collect::<Vec<_>>());
+    let mut placed = row([&left, &middle, &right], ctx.w, GAP, MARGIN);
     if let Some((i, s)) = grown {
-        // A panel stays over its island, and one from the side opens away from the pill.
+        // A panel stays over its island, and one from the side opens away from the pill. At an end of the screen
+        // it opens inwards, where the room is.
         let at = order.iter().position(|o| *o == i).unwrap_or(mid);
-        let hold = match at.cmp(&mid) {
-            Ordering::Less => 1.0,
-            Ordering::Equal => 0.5,
-            Ordering::Greater => 0.0,
+        let hold = match (zones.of(i), at.cmp(&mid)) {
+            (Zone::Left, _) | (Zone::Middle, Ordering::Greater) => 0.0,
+            (Zone::Middle, Ordering::Equal) => 0.5,
+            (Zone::Right, _) | (Zone::Middle, Ordering::Less) => 1.0,
         };
         placed = grow(&placed, i, s.0, hold, ctx.w, GAP, MARGIN);
     }
@@ -153,6 +157,28 @@ mod tests {
         assert_eq!((v[0].1.w, v[0].1.h), (456.0, 700.0));
         st.cfg.bar.main_only = Island::ALL.to_vec();
         assert!(islands(&st, &sh, &mut ctx, None).is_empty());
+    }
+
+    #[test]
+    fn the_clock_can_live_at_the_right_end_of_one_screen() {
+        let sh = shared();
+        for (w, h) in [(1920.0, 1080.0), (2560.0, 1440.0), (1366.0, 768.0)] {
+            let (mut ctx, mut st) = screen(w, h);
+            st.keys = [(0, "a".to_string()), (1, "b".to_string())].into();
+            let plain = islands(&st, &sh, &mut ctx, None);
+            let mut z = st.zones(0);
+            z.put(Island::Status, Zone::Right, &[], None);
+            z.put(Island::Disk, Zone::Left, &[], None);
+            st.cfg.bar.screens.insert("a".into(), z);
+            for grown in [None, Some((Island::Status, (384.0, 500.0))), Some((Island::Disk, (384.0, 500.0))), Some((Island::Pill, (456.0, 700.0)))] {
+                let v = islands(&st, &sh, &mut ctx, grown);
+                assert_eq!((v.last().unwrap().0, v.last().unwrap().1.right()), (Island::Status, w - MARGIN), "{grown:?} on {w}");
+                assert!(v[0].1.x >= MARGIN && v.windows(2).all(|p| p[1].1.x >= p[0].1.right() + GAP - 0.5), "{v:?} on {w}");
+            }
+            ctx.monitor = 1;
+            st.main = 1;
+            assert_eq!(islands(&st, &sh, &mut ctx, None), plain, "the other screen stays as it was");
+        }
     }
 
     #[test]
