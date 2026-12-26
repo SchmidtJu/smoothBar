@@ -1466,7 +1466,7 @@ impl App {
         self.screens.iter().find(|s| s.m.id == id)
     }
 
-    /// Open a panel. `from`: what it belongs to; found out when not given.
+    /// Open a panel. `from`: what it belongs to, and floats above; found out when not given.
     pub fn open(&mut self, what: What, monitor: Option<isize>, from: Option<Rect>) {
         self.clear_tray_menu();
         self.close_menu();
@@ -1483,6 +1483,7 @@ impl App {
             What::Windows(_) => Island::Apps,
             _ => Island::Pill,
         };
+        let floats = from.is_some() && crate::overlay::panel_owner(&what).is_some();
         let from = from.or_else(|| {
             let s = self.screen(monitor)?;
             if !self.st.cfg.bar.floating_panels || crate::overlay::panel_owner(&what).is_none() {
@@ -1496,7 +1497,7 @@ impl App {
         });
         let fresh = self.panel() != Some(&what);
         let was = std::mem::take(&mut self.soft);
-        self.shown.panel = Some(Panel { what: what.clone(), monitor, from: from.unwrap_or(rect(0.0, 0.0, 0.0, 0.0)) });
+        self.shown.panel = Some(Panel { what: what.clone(), monitor, from: from.unwrap_or(rect(0.0, 0.0, 0.0, 0.0)), floats });
         self.passing = None;
         self.shown.tip = None;
         self.st.monitor = monitor;
@@ -1523,7 +1524,7 @@ impl App {
     }
     /// Open by pointing: no keyboard, and it leaves with the pointer.
     pub fn open_soft(&mut self, what: What, monitor: isize, from: Rect) {
-        self.shown.panel = Some(Panel { what, monitor, from });
+        self.shown.panel = Some(Panel { what, monitor, from, floats: false });
         self.shown.tip = None;
         self.soft = true;
         self.dirty |= topic::VIEW;
@@ -1624,7 +1625,7 @@ impl App {
         self.shown.tip = None;
         self.cancel(Tick::Tip);
         self.focus = None;
-        self.shown.menu = Some(Panel { what, monitor, from: rect(x, y, 0.0, 0.0) });
+        self.shown.menu = Some(Panel { what, monitor, from: rect(x, y, 0.0, 0.0), floats: false });
         self.dirty |= topic::VIEW;
         if !self.run.hands_off {
             if let Some(h) = self.screen(monitor).map(|s| s.input) {

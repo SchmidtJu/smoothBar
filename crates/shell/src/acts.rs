@@ -1,10 +1,11 @@
 //! Doing what was asked for.
 use crate::app::{App, Tick};
 use crate::jobs;
-use crate::overlay::{grows_from, panel_owner, Slot};
+use crate::overlay::{grows_from, panel_owner, Panel, Slot};
 use crate::state::*;
 use crate::surface::{Poke, STEP};
 use crate::views::topic;
+use smooth_core::config::Island;
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
@@ -24,6 +25,19 @@ pub struct At {
     pub y: f32,
 }
 
+/// Where a panel of the pill floats when it is opened from the clock, or from a panel that floats there already.
+fn above_the_clock(st: &State, open: Option<&Panel>, w: &What, at: &At) -> Option<Rect> {
+    if panel_owner(w) != Some(Island::Pill) {
+        return None;
+    }
+    match at.slot {
+        Slot::Bar(Island::Status) => Some(at.from),
+        // With the setting on, each panel has a button of its own to float above.
+        Slot::Pop => open.filter(|p| p.floats && p.monitor == at.monitor && !st.cfg.bar.floating_panels).map(|p| p.from),
+        _ => None,
+    }
+}
+
 impl App {
     pub fn act(&mut self, a: Act, at: At) {
         // A menu is gone once something was chosen from it.
@@ -34,7 +48,7 @@ impl App {
             Act::None | Act::Slide(_) => {}
             Act::Open(What::Menu(m)) => {
                 // A menu of the bar has nothing to do with the panel that is open next to it.
-                if matches!(at.slot, Slot::Bar(i) if self.panel().is_some_and(|p| grows_from(&self.st, p) != Some(i))) {
+                if matches!(at.slot, Slot::Bar(i) if self.shown.panel.as_ref().is_some_and(|p| grows_from(&self.st, p) != Some(i))) {
                     self.close(false);
                 }
                 self.open_menu(What::Menu(m), at.monitor, at.x, at.y)
@@ -42,14 +56,15 @@ impl App {
             // It must not take the keyboard from whatever the screenshot is for.
             Act::Open(What::Shot) => self.open_soft(What::Shot, at.monitor, at.from),
             Act::Open(w) => {
-                let from = matches!(w, What::Windows(_)).then_some(at.from);
+                let from = matches!(w, What::Windows(_)).then_some(at.from).or_else(|| above_the_clock(&self.st, self.shown.panel.as_ref(), &w, &at));
                 self.open(w, Some(at.monitor), from)
             }
             Act::Toggle(w) => {
                 if self.is_open(&w, at.monitor) && !self.soft {
                     self.close(true)
                 } else {
-                    let from = (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some() || matches!(w, What::Widget(smooth_core::config::Island::Apps))).then_some(at.from);
+                    let from = (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some() || matches!(w, What::Widget(Island::Apps))).then_some(at.from);
+                    let from = from.or_else(|| above_the_clock(&self.st, self.shown.panel.as_ref(), &w, &at));
                     self.open(w, Some(at.monitor), from)
                 }
             }
@@ -623,5 +638,29 @@ impl App {
         self.st.todos.retain(|t| !(t.done && t.day < today));
         let old = self.st.now - 90 * 86400;
         self.st.own.retain(|e| e.start > old);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use smooth_core::rect;
+    #[test]
+    fn what_starts_at_the_clock_stays_there() {
+        let look = util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None };
+        let mut st = State::new(Default::default(), look);
+        let (clock, button) = (rect(900.0, 1029.0, 90.0, 40.0), rect(700.0, 300.0, 30.0, 30.0));
+        let at = |slot, from| At { monitor: 1, slot, from, x: 0.0, y: 0.0 };
+        let home = |floats, monitor| Panel { what: What::Home, monitor, from: clock, floats };
+        assert_eq!(above_the_clock(&st, None, &What::Home, &at(Slot::Bar(Island::Status), clock)), Some(clock));
+        assert_eq!(above_the_clock(&st, None, &What::Home, &at(Slot::Bar(Island::Pill), clock)), None, "the pill still grows");
+        assert_eq!(above_the_clock(&st, None, &What::Quick(Quick::Main), &at(Slot::Bar(Island::Status), clock)), None);
+        // From one panel to the next.
+        let inside = at(Slot::Pop, button);
+        assert_eq!(above_the_clock(&st, Some(&home(true, 1)), &What::Update, &inside), Some(clock));
+        assert_eq!(above_the_clock(&st, Some(&home(true, 2)), &What::Update, &inside), None);
+        assert_eq!(above_the_clock(&st, Some(&home(false, 1)), &What::Update, &inside), None);
+        st.cfg.bar.floating_panels = true;
+        assert_eq!(above_the_clock(&st, Some(&home(true, 1)), &What::Update, &inside), None);
     }
 }

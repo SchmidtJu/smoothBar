@@ -29,6 +29,8 @@ pub struct Panel {
     pub monitor: isize,
     /// What it belongs to: an island, a button, the point of a click.
     pub from: Rect,
+    /// It opens above `from` and leaves its island as it is, whatever the settings say.
+    pub floats: bool,
 }
 
 /// A window taken from the bar by its picture, on its way to another place.
@@ -45,11 +47,11 @@ pub struct Cargo {
 }
 
 /// Which island a panel grows out of, if it does.
-pub fn grows_from(st: &State, w: &What) -> Option<Island> {
-    if st.cfg.bar.floating_panels {
+pub fn grows_from(st: &State, p: &Panel) -> Option<Island> {
+    if st.cfg.bar.floating_panels || p.floats {
         None
     } else {
-        panel_owner(w)
+        panel_owner(&p.what)
     }
 }
 
@@ -296,7 +298,7 @@ impl Overlay {
         let sh = self.gfx.shared.clone();
         let mine = |p: &Option<Panel>| p.clone().filter(|p| p.monitor == self.m.id);
         let (panel, menu, tip) = (mine(&shown.panel), mine(&shown.menu), mine(&shown.picker).or_else(|| mine(&shown.tip)));
-        let grown = panel.as_ref().and_then(|p| Some((grows_from(st, &p.what)?, views::size(st, &sh, self.ctx, &p.what))));
+        let grown = panel.as_ref().and_then(|p| Some((grows_from(st, p)?, views::size(st, &sh, self.ctx, &p.what))));
         let mut places = layout::islands(st, &sh, &mut self.ctx, grown);
         // Adding a pin changes the width of the islands around it. Keep the switches under the pointer.
         if matches!(panel.as_ref().map(|p| &p.what), Some(What::Quick(Quick::Tray))) {
@@ -393,7 +395,7 @@ impl Overlay {
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
                 // Magnified apps reach above the bar.
                 What::Tip(_) => layout::above(st, cx.ctx, p.from, s, if apps.is_some_and(|a| a.contains(p.from.cx(), p.from.cy())) { 19.0 } else { 9.0 }),
-                w if st.cfg.bar.floating_panels && panel_owner(w).is_some() => layout::popover(st, cx.ctx, p.from, s),
+                w if panel_owner(w).is_some() => layout::popover(st, cx.ctx, p.from, s),
                 _ => layout::above(st, cx.ctx, p.from, s, 10.0),
             }
         };
@@ -880,13 +882,15 @@ mod tests {
     fn floating_panels_leave_their_islands_in_place() {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None };
         let mut st = State::new(Default::default(), look);
-        for floating in [false, true, false] {
-            st.cfg.bar.floating_panels = floating;
+        let panel = |what, floats| Panel { what, monitor: 0, from: Rect::default(), floats };
+        for (setting, one) in [(false, false), (true, false), (false, true), (true, true), (false, false)] {
+            st.cfg.bar.floating_panels = setting;
+            let floating = setting || one;
             for what in [What::Start, What::Home, What::Clips, What::Code, What::Shot, What::Update] {
-                assert_eq!(grows_from(&st, &what), (!floating).then_some(Island::Pill));
+                assert_eq!(grows_from(&st, &panel(what, one)), (!floating).then_some(Island::Pill));
             }
-            assert_eq!(grows_from(&st, &What::Quick(Quick::Main)), (!floating).then_some(Island::Status));
-            assert_eq!(grows_from(&st, &What::Widget(Island::Github)), None);
+            assert_eq!(grows_from(&st, &panel(What::Quick(Quick::Main), one)), (!floating).then_some(Island::Status));
+            assert_eq!(grows_from(&st, &panel(What::Widget(Island::Github), one)), None);
         }
     }
     #[test]
