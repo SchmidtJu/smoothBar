@@ -94,8 +94,7 @@ struct TrayMenu {
 
 /// After this many failures the taskbar comes back while we keep trying.
 const GIVE_BACK: u32 = 3;
-/// How long a login code is offered.
-const CODE: Duration = Duration::from_secs(45);
+
 /// How often to look for a new version, in milliseconds.
 const LOOK: u64 = 6 * 60 * 60_000;
 
@@ -489,7 +488,7 @@ impl App {
         }
         // When does what the pill shows run out?
         let now = Instant::now();
-        let ends = [self.st.volume_until, self.st.toast.as_ref().map(|t| t.until), self.st.code.as_ref().map(|c| c.until), self.st.shot.map(|s| s.until)];
+        let ends = [self.st.volume_until, self.st.toast.as_ref().map(|t| t.until), self.st.code.as_ref().map(|c| c.until), self.st.code_is_news(), self.st.shot.map(|s| s.until)];
         if let Some(t) = ends.into_iter().flatten().filter(|t| *t > now).min() {
             self.cancel(Tick::Pill);
             self.at(Tick::Pill, t);
@@ -1369,14 +1368,15 @@ impl App {
             let menu = self.shown.menu.as_ref().is_some_and(|p| p.monitor == id);
             // A screenshot preview can float above the pill while the other islands stay hidden.
             let shot = panel.is_some() && self.panel() == Some(&What::Shot);
-            // Nor does the pill, while it is pointed at.
-            let pointed = s.side == Side::Pill && matches!(self.hover, Some((w, Slot::Bar(Island::Pill), _)) if w == s.input);
+            // Nor does the island that speaks, while it is pointed at.
+            let voice = self.st.voice(id);
+            let pointed = s.side == Side::Only(voice) && matches!(self.hover, Some((w, Slot::Bar(i), _)) if w == s.input && i == voice);
             let side = Side::of(Scene {
                 away,
                 revealed: self.revealed == Some(id),
                 used: panel == Some(false) && !shot || panel.is_none() && menu,
                 middle: panel == Some(true) || cargo || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
-                news: pointed || shot || self.st.shows(Island::Pill, id) && self.news(full),
+                news: (pointed || shot || self.st.shows(voice, id) && self.st.news(full)).then_some(voice),
             });
             if s.side != side {
                 let from = self.along(&self.screens[n]);
@@ -1388,15 +1388,7 @@ impl App {
             }
         }
     }
-    /// Has the pill something to say that is worth coming out for? Over a video only the volume is.
-    fn news(&self, full: bool) -> bool {
-        let (st, now) = (&self.st, Instant::now());
-        let secs = Duration::from_secs(st.cfg.alerts.seconds as u64);
-        // A code is offered for longer than anyone wants the pill in the way.
-        let code = st.code.as_ref().is_some_and(|c| c.until > now && (c.copied || c.until - now + secs > CODE));
-        let shot = st.shot.is_some_and(|s| s.until > now);
-        st.volume_until.is_some_and(|t| t > now) || !full && (shot || st.toast.as_ref().is_some_and(|t| t.until > now) || code)
-    }
+
     /// Where the pointer is on the desktop. Automatic checks only pretend to have one.
     pub fn pointer(&self) -> (i32, i32) {
         if self.run.hands_off {
@@ -1524,7 +1516,9 @@ impl App {
     }
     /// Open by pointing: no keyboard, and it leaves with the pointer.
     pub fn open_soft(&mut self, what: What, monitor: isize, from: Rect) {
-        self.shown.panel = Some(Panel { what, monitor, from, floats: false });
+        // Without the pill there is nothing for it to grow out of.
+        let floats = self.st.voice(monitor) != Island::Pill && crate::overlay::panel_owner(&what) == Some(Island::Pill);
+        self.shown.panel = Some(Panel { what, monitor, from, floats });
         self.shown.tip = None;
         self.soft = true;
         self.dirty |= topic::VIEW;

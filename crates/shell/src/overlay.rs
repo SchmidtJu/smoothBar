@@ -71,8 +71,8 @@ pub fn in_the_middle(w: &What) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
     Here,
-    /// Only the pill, because it has something to say.
-    Pill,
+    /// Only the island that has something to say.
+    Only(Island),
     /// Nothing of it, but there is a panel in the middle of the screen.
     Panel,
     /// Nothing at all, and the window is gone too.
@@ -89,21 +89,22 @@ pub struct Scene {
     /// Something belonging to the bar is open.
     pub used: bool,
     pub middle: bool,
-    pub news: bool,
+    /// The island with something to say.
+    pub news: Option<Island>,
 }
 impl Side {
     pub fn of(s: Scene) -> Side {
-        match s {
+        match s.news {
             _ if !s.away || s.revealed || s.used => Side::Here,
-            _ if s.news => Side::Pill,
-            _ if s.middle => Side::Panel,
-            _ => Side::Gone,
+            Some(i) => Side::Only(i),
+            None if s.middle => Side::Panel,
+            None => Side::Gone,
         }
     }
     pub fn shows(self, i: Island) -> bool {
         match self {
             Side::Here => true,
-            Side::Pill => i == Island::Pill,
+            Side::Only(o) => i == o,
             Side::Panel | Side::Gone => false,
         }
     }
@@ -167,7 +168,7 @@ pub struct Overlay {
     held: Option<Held>,
     region: Vec<(i32, i32, i32, i32, i32)>,
     pub side: Side,
-    /// The pill is out without the others, so it takes the middle of the screen.
+    /// The island that speaks is out without the others, so it takes the middle of the screen.
     alone: bool,
     /// What was out of sight goes to its new place unseen.
     unseen: bool,
@@ -315,7 +316,7 @@ impl Overlay {
             }
         }
         if self.alone {
-            if let Some(p) = places.iter_mut().find(|p| p.0 == Island::Pill) {
+            if let Some(p) = places.iter_mut().find(|p| p.0 == st.voice(self.m.id)) {
                 p.1.x = ((self.ctx.w - p.1.w) / 2.0).round();
             }
         }
@@ -333,7 +334,7 @@ impl Overlay {
 
         let mut old = std::mem::take(&mut self.bar);
         for (i, r) in &places {
-            let what = panel.as_ref().map(|p| &p.what).filter(|_| grown.is_some_and(|(owner, _)| owner == *i)).cloned().unwrap_or(What::Island(*i));
+            let what = panel.as_ref().map(|p| &p.what).filter(|_| grown.is_some_and(|(owner, _)| owner == *i)).cloned().unwrap_or_else(|| What::Island(st.face(*i, self.m.id)));
             match old.iter().position(|b| b.0 == *i) {
                 Some(k) => {
                     let (_, mut s) = old.remove(k);
@@ -658,7 +659,7 @@ impl Overlay {
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         let x = from.unwrap_or(self.ctx.w / 2.0);
         let dy = if st.cfg.bar.edge == Edge::Bottom { 76.0 } else { -76.0 } * self.scale;
-        // The pill alone comes out from below itself.
+        // An island alone comes out from below itself.
         let far = |r: Rect| if self.alone { 0.0 } else { (r.x - x).max(x - r.right()).max(0.0) };
         let list: Vec<_> = self.bar.iter().filter_map(|(i, s)| Some((*i, s, &self.carriers.iter().find(|c| c.0 == *i)?.1, which(*i)?))).collect();
         let (first, last) = list.iter().map(|l| far(l.1.rect)).fold((f32::MAX, 0.0f32), |a, f| (a.0.min(f), a.1.max(f)));
@@ -691,9 +692,10 @@ impl Overlay {
         if was == side {
             return;
         }
-        if side.shows(Island::Pill) {
-            let alone = side == Side::Pill;
-            self.unseen |= !was.shows(Island::Pill) && self.alone != alone;
+        let voice = st.voice(self.m.id);
+        if side.shows(voice) {
+            let alone = side == Side::Only(voice);
+            self.unseen |= !was.shows(voice) && self.alone != alone;
             self.alone = alone;
         }
         let time = self.carry(st, motion, from, |i| Some(side.shows(i)).filter(|on| *on != was.shows(i)));
@@ -777,7 +779,7 @@ impl Overlay {
         let _ = self.panels.Children().and_then(|c| c.Remove(&v));
         true
     }
-    /// The picture of a screenshot flies from the pointer into the pill. Says when it is there; `None`
+    /// The picture of a screenshot flies from the pointer into the pill, or the island that speaks for it. Says when it is there; `None`
     /// if it cannot go.
     pub fn fly(&mut self, st: &State, motion: Motion, f: &Flight) -> Option<Duration> {
         if st.pill() != Pill::Shot {
@@ -786,7 +788,8 @@ impl Overlay {
         let (b, at) = (&f.picture, f.at);
         let time = motion.flight();
         let k = self.scale;
-        let pill = self.surface(Slot::Bar(Island::Pill)).filter(|s| !time.is_zero() && self.side.shows(Island::Pill) && matches!(s.what, What::Island(_)))?.rect;
+        let voice = st.voice(self.m.id);
+        let pill = self.surface(Slot::Bar(voice)).filter(|s| !time.is_zero() && self.side.shows(voice) && s.what == What::Island(Island::Pill))?.rect;
         let to = px(views::bar::shot_place(st)?.offset(pill.x, pill.y), k);
         // As large as the pointer can hold, and all of it on the screen.
         let w = (f.width * k).min(self.m.w as f32 / 3.0);
@@ -896,12 +899,17 @@ mod tests {
     #[test]
     fn the_bar_leaves_only_when_nobody_needs_it() {
         let away = Scene { away: true, ..Default::default() };
-        assert_eq!(Side::of(Scene { news: true, middle: true, ..Default::default() }), Side::Here);
+        let news = Some(Island::Pill);
+        assert_eq!(Side::of(Scene { news, middle: true, ..Default::default() }), Side::Here);
         assert_eq!(Side::of(away), Side::Gone);
         assert_eq!(Side::of(Scene { revealed: true, ..away }), Side::Here);
-        assert_eq!(Side::of(Scene { used: true, news: true, ..away }), Side::Here);
-        assert_eq!(Side::of(Scene { news: true, middle: true, ..away }), Side::Pill);
+        assert_eq!(Side::of(Scene { used: true, news, ..away }), Side::Here);
+        assert_eq!(Side::of(Scene { news, middle: true, ..away }), Side::Only(Island::Pill));
         assert_eq!(Side::of(Scene { middle: true, ..away }), Side::Panel);
-        assert!(Side::Pill.shows(Island::Pill) && !Side::Pill.shows(Island::Apps));
+        // Whichever island speaks comes out, and only that one.
+        for i in [Island::Pill, Island::Status] {
+            let side = Side::of(Scene { news: Some(i), ..away });
+            assert!(Island::ALL.iter().all(|x| side.shows(*x) == (*x == i)));
+        }
     }
 }

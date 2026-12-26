@@ -229,6 +229,8 @@ pub struct Bar {
     pub apps_on: AppsOn,
     /// Islands the bars of the other screens leave out.
     pub main_only: Vec<Island>,
+    /// The pill on the main screen. Without it the clock tells what is new there.
+    pub main_pill: bool,
     /// Open panels beside the bar without moving its islands.
     pub floating_panels: bool,
     pub hide: Hide,
@@ -396,6 +398,7 @@ impl Default for Bar {
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             main_only: vec![],
+            main_pill: true,
             floating_panels: false,
             hide: Hide::Never,
             reserve_space: true,
@@ -542,7 +545,8 @@ mod tests {
         c.weather.town = Some(Town { name: "Łódź".into(), region: "PL".into(), lat: 51.7, lon: 19.4 });
         c.bar.pins = Some(vec!["a".into()]);
         let old = Config::parse("[bar]\nall_screens = false").bar;
-        assert!(!old.floating_panels && old.main_only.is_empty());
+        assert!(!old.floating_panels && old.main_only.is_empty() && old.main_pill);
+        c.bar.main_pill = false;
         c.bar.floating_panels = true;
         c.bar.main_only = vec![Island::Pill, Island::ScreenTime];
         c.bar.screens.insert(r"\\?\DISPLAY#GSM5B7F#5&1&0&UID4352#{e6f0}".into(), Zones { right: vec![Island::Status], ..Default::default() });
