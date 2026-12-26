@@ -304,7 +304,7 @@ pub fn start(post: Post<Key>) {
     });
     let _ = rx.recv_timeout(std::time::Duration::from_secs(2));
 }
-/// Remove the hook entirely, for example while a game runs.
+/// Remove the hook entirely.
 pub fn stop() {
     let t = THREAD.load(Relaxed);
     if t != 0 {
@@ -405,6 +405,15 @@ mod tests {
         run(&mut m, &ALL, &[(LWIN, true), (0x4C, true)]);
         m.agree(0x41, Held { win: false, alt: false, shift: false, ctrl: false });
         assert_eq!(m.step(0x41, true, &ALL), Verdict::default(), "just the letter a");
+    }
+    #[test]
+    fn a_game_keeps_all_but_the_windows_key() {
+        let game = On { win: true, alt_tab: false, volume: false, clips: false, switching: false };
+        let mut m = Machine::default();
+        let v = run(&mut m, &game, &[(LWIN, true), (LWIN, false)]);
+        assert_eq!(v[1], Verdict { swallow: false, mask: true, key: Some(Key::Win) });
+        let v = run(&mut m, &game, &[(0x57, true), (0x57, false), (ALT, true), (TAB, true), (TAB, false), (ALT, false), (VK_VOLUME_UP.0, true)]);
+        assert!(v.iter().all(|v| *v == Verdict::default()));
     }
     #[test]
     fn everything_off_changes_nothing() {

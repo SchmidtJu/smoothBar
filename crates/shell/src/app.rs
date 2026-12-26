@@ -1185,19 +1185,9 @@ impl App {
 
     /// Hide the taskbar, take the keys: whatever the settings say.
     pub fn take_over(&mut self) {
+        self.take_keys();
         let g = &self.st.cfg.general;
         let on = !self.run.trial;
-        keys::WIN.store(on && g.win_key, Relaxed);
-        keys::ALT_TAB.store(on && g.alt_tab, Relaxed);
-        keys::VOLUME.store(on && g.media_keys, Relaxed);
-        // The list of Windows does the job when ours has nothing to show.
-        let clips = g.clips_key && self.st.cfg.feeds.clipboard;
-        keys::CLIPS.store(on && clips, Relaxed);
-        if on && !self.game && (g.win_key || g.alt_tab || g.media_keys || clips) {
-            keys::start(self.link.post(Msg::Key));
-        } else {
-            keys::stop();
-        }
         if on && g.replace_taskbar {
             taskbar::hide();
             self.after(Tick::Cover, 500);
@@ -1210,6 +1200,23 @@ impl App {
             self.st.tray.clear();
         }
         self.reserve();
+    }
+    /// A game gets every key except the Windows key: without it, the Start menu of Windows would open.
+    fn take_keys(&self) {
+        let g = &self.st.cfg.general;
+        let win = !self.run.trial && g.win_key;
+        let rest = !self.run.trial && !self.game;
+        // The list of Windows does the job when ours has nothing to show.
+        let clips = g.clips_key && self.st.cfg.feeds.clipboard;
+        keys::WIN.store(win, Relaxed);
+        keys::ALT_TAB.store(rest && g.alt_tab, Relaxed);
+        keys::VOLUME.store(rest && g.media_keys, Relaxed);
+        keys::CLIPS.store(rest && clips, Relaxed);
+        if win || rest && (g.alt_tab || g.media_keys || clips) {
+            keys::start(self.link.post(Msg::Key));
+        } else {
+            keys::stop();
+        }
     }
     /// Keep maximised windows off the bar, or keep an eye on whether they reach it.
     fn reserve(&mut self) {
@@ -1303,7 +1310,7 @@ impl App {
         }
     }
 
-    /// Step aside on screens where something covers everything; let go of the keys during games.
+    /// Step aside on screens where something covers everything; let go of most keys during games.
     pub fn look_around(&mut self) {
         let front = wins::foreground();
         let mut covered: Vec<isize> = vec![];
@@ -1328,10 +1335,9 @@ impl App {
             self.game = game;
             if game {
                 self.close(false);
-                keys::stop();
-            } else {
-                self.take_over();
+                keys::SWITCHING.store(false, Relaxed);
             }
+            self.take_keys();
             for s in &self.screens {
                 s.vanish(game);
             }
@@ -1509,6 +1515,10 @@ impl App {
                 if front != h {
                     if !self.screens.iter().any(|s| s.input == front) {
                         self.before = front;
+                    }
+                    if self.game {
+                        // Hidden since the game began, and a hidden window cannot have the keyboard.
+                        win::visible(h, true);
                     }
                     win::focus(h);
                 }
