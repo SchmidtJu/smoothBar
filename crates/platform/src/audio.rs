@@ -264,10 +264,13 @@ static LISTENING: AtomicU32 = AtomicU32::new(0);
 pub fn listen(post: Post<[f32; BANDS]>) {
     let me = LISTENING.fetch_add(1, Relaxed) + 1;
     crate::util::thread("levels", move || {
+        let mut from = None;
         while LISTENING.load(Relaxed) == me {
-            // The output may change or vanish; start over with whatever is there.
-            let _ = capture(me, &post);
-            std::thread::sleep(Duration::from_millis(500));
+            from = capture(me, &post, from).unwrap_or(None);
+            if from.is_none() {
+                // The output may vanish; start over with whatever is there.
+                std::thread::sleep(Duration::from_millis(500));
+            }
         }
     });
 }
@@ -275,10 +278,54 @@ pub fn stop_listening() {
     LISTENING.fetch_add(1, Relaxed);
 }
 
-const N: usize = 1024;
-fn capture(me: u32, post: &Post<[f32; BANDS]>) -> Result<()> {
+/// An output, its meter, and how loud it has been lately.
+struct Output {
+    device: IMMDevice,
+    id: String,
+    meter: IAudioMeterInformation,
+    volume: IAudioEndpointVolume,
+    loud: f32,
+}
+impl Output {
+    /// How loud it is for the one who hears it; the meter does not know the volume.
+    fn heard(&self) -> Result<f32> {
+        unsafe { Ok(if self.volume.GetMute()?.as_bool() { 0.0 } else { self.meter.GetPeakValue()? * factor(&self.volume)? }) }
+    }
+}
+/// What the volume of an output does to the samples.
+fn factor(v: &IAudioEndpointVolume) -> Result<f32> {
+    Ok(10f32.powf(unsafe { v.GetMasterVolumeLevel()? } / 20.0))
+}
+fn outputs(e: &IMMDeviceEnumerator) -> Result<Vec<Output>> {
     unsafe {
-        let d = enumerator()?.GetDefaultAudioEndpoint(eRender, eMultimedia)?;
+        let c = e.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?;
+        let one = |i| -> Result<Output> {
+            let device = c.Item(i)?;
+            Ok(Output { id: take(device.GetId()?), meter: device.Activate(CLSCTX_ALL, None)?, volume: device.Activate(CLSCTX_ALL, None)?, device, loud: 0.0 })
+        };
+        // One that fails, perhaps just unplugged, must not hide the others.
+        Ok((0..c.GetCount()?).filter_map(|i| one(i).ok()).collect())
+    }
+}
+/// The output to move to. It has to be clearly louder, or two that play the same would take turns.
+fn louder(loud: &[f32], now: Option<usize>) -> Option<usize> {
+    let top = (0..loud.len()).max_by(|a, b| loud[*a].total_cmp(&loud[*b]))?;
+    (loud[top] > (2.0 * now.map_or(0.0, |i| loud[i])).max(0.0001)).then_some(top)
+}
+
+const N: usize = 1024;
+/// Listens to `from`, or else to the default output, until another one is louder; returns that one.
+fn capture(me: u32, post: &Post<[f32; BANDS]>, from: Option<IMMDevice>) -> Result<Option<IMMDevice>> {
+    unsafe {
+        let e = enumerator()?;
+        let d = match from {
+            Some(d) => d,
+            None => e.GetDefaultAudioEndpoint(eRender, eMultimedia)?,
+        };
+        let id = take(d.GetId()?);
+        let volume: IAudioEndpointVolume = d.Activate(CLSCTX_ALL, None)?;
+        // Unless the hardware does it, the volume is already in what we hear, and bars would be flat when it is low.
+        let soft = volume.QueryHardwareSupport()? & ENDPOINT_HARDWARE_SUPPORT_VOLUME == 0;
         let c: IAudioClient = d.Activate(CLSCTX_ALL, None)?;
         let f = c.GetMixFormat()?;
         let (channels, rate, bits) = ((*f).nChannels as usize, (*f).nSamplesPerSec as f32, (*f).wBitsPerSample);
@@ -287,7 +334,7 @@ fn capture(me: u32, post: &Post<[f32; BANDS]>) -> Result<()> {
         r?;
         // The shared mix is always 32-bit float.
         if bits != 32 || channels == 0 {
-            return Ok(());
+            return Ok(None);
         }
         let cap: IAudioCaptureClient = c.GetService()?;
         c.Start()?;
@@ -295,15 +342,20 @@ fn capture(me: u32, post: &Post<[f32; BANDS]>) -> Result<()> {
         let mut at = 0;
         let mut out = [0f32; BANDS];
         let mut quiet = 0;
-        while LISTENING.load(Relaxed) == me {
+        let mut all = outputs(&e)?;
+        for turn in 1u32.. {
             std::thread::sleep(Duration::from_millis(33));
+            if LISTENING.load(Relaxed) != me {
+                break;
+            }
+            let gain = if soft { 1.0 / factor(&volume)? } else { 1.0 };
             let mut any = false;
             while cap.GetNextPacketSize()? > 0 {
                 let (mut p, mut n, mut flags) = (std::ptr::null_mut(), 0u32, 0u32);
                 cap.GetBuffer(&mut p, &mut n, &mut flags, None, None)?;
                 let silent = flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 || p.is_null();
                 for i in 0..n as usize {
-                    let s = if silent { 0.0 } else { (0..channels).map(|k| *(p as *const f32).add(i * channels + k)).sum::<f32>() / channels as f32 };
+                    let s = if silent { 0.0 } else { (0..channels).map(|k| *(p as *const f32).add(i * channels + k)).sum::<f32>() / channels as f32 * gain };
                     ring[at] = s;
                     at = (at + 1) % N;
                 }
@@ -319,8 +371,22 @@ fn capture(me: u32, post: &Post<[f32; BANDS]>) -> Result<()> {
             if quiet < 4 {
                 post(out);
             }
+            if quiet > 0 && quiet % 30 == 0 {
+                // The sound may have gone to an output that was plugged in just now.
+                all = outputs(&e)?;
+            }
+            if turn % 10 == 0 {
+                for o in &mut all {
+                    o.loud += (o.heard().unwrap_or(0.0) - o.loud) * 0.3;
+                }
+                let loud: Vec<f32> = all.iter().map(|o| o.loud).collect();
+                if let Some(i) = louder(&loud, all.iter().position(|o| o.id == id)) {
+                    return Ok(Some(all.swap_remove(i).device));
+                }
+            }
         }
-        c.Stop()
+        c.Stop()?;
+        Ok(None)
     }
 }
 
@@ -375,6 +441,16 @@ fn fft(re: &mut [f32], im: &mut [f32]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_bars_follow_the_louder_output() {
+        assert_eq!(louder(&[0.0, 0.3], Some(0)), Some(1));
+        assert_eq!(louder(&[0.0, 0.3], None), Some(1));
+        // Nearly the same, itself the loudest, or nothing but silence: stay.
+        assert_eq!(louder(&[0.2, 0.3], Some(0)), None);
+        assert_eq!(louder(&[0.0, 0.3], Some(1)), None);
+        assert_eq!(louder(&[0.0, 0.0], Some(0)), None);
+        assert_eq!(louder(&[], None), None);
+    }
     #[test]
     fn a_tone_lights_up_its_band() {
         for (hz, band) in [(90.0, 0), (250.0, 1), (700.0, 2), (2000.0, 3), (6000.0, 4)] {
