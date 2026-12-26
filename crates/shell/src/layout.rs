@@ -24,8 +24,8 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     let monitor = ctx.monitor;
     let here = |i: Island| st.shows(i, monitor) || grown.is_some_and(|g| g.0 == i);
     let mut items: Vec<_> = order.iter().filter(|i| here(**i)).map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
-    // Keep the user's position in the order even when all favourite apps are closed.
-    items.retain(|i| i.kind != Island::Tray || i.w > 0.0);
+    // Keep the user's position in the order even when all favourite apps are closed, or no player is open.
+    items.retain(|i| !matches!(i.kind, Island::Tray | Island::Media) || i.w > 0.0);
     // The apps take what the others leave.
     let n = if here(Island::Apps) { st.tasks_on(monitor).len() } else { 0 };
     loop {
@@ -105,6 +105,7 @@ pub fn middle(ctx: Ctx, s: (f32, f32)) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::Pill;
     use smooth_compose::Gfx;
     fn screen(w: f32, h: f32) -> (Ctx, State) {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None };
@@ -138,6 +139,43 @@ mod tests {
         }
         let width = bar::size(&st, &sh, ctx, Island::Tray).0;
         assert!(width > 42.0 && width <= ctx.w * 0.2);
+    }
+
+    fn song(title: &str, artist: &str) -> smooth_platform::media::Track {
+        smooth_platform::media::Track {
+            app: "player".into(),
+            title: title.into(),
+            artist: artist.into(),
+            cover: None,
+            playing: true,
+            position: 0.0,
+            duration: 214.0,
+            at: std::time::Instant::now(),
+            can_next: true,
+            can_prev: true,
+            can_seek: true,
+            sources: 1,
+        }
+    }
+    #[test]
+    fn media_is_there_while_a_player_is() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        let without = islands(&st, &sh, &mut ctx, None);
+        st.cfg.bar.order.push(Island::Media);
+        assert_eq!(islands(&st, &sh, &mut ctx, None), without, "nothing is playing");
+        st.track = Some(song("Northern Lights", "The Quiet Hours"));
+        let playing = islands(&st, &sh, &mut ctx, None);
+        assert!(playing.iter().any(|(i, r)| *i == Island::Media && r.w > 0.0));
+        assert_eq!(st.pill(), Pill::Idle);
+        st.track.as_mut().unwrap().playing = false;
+        assert_eq!(islands(&st, &sh, &mut ctx, None), playing, "it stays while paused");
+        assert_eq!(st.pill(), Pill::Idle);
+        st.track = Some(song(&"W".repeat(200), ""));
+        let w = bar::size(&st, &sh, ctx, Island::Media).0;
+        assert!(w > 0.0 && w <= 344.0, "{w}");
+        st.cfg.bar.order.retain(|i| *i != Island::Media);
+        assert_eq!(st.pill(), Pill::Media);
     }
 
     #[test]
