@@ -40,8 +40,8 @@ fn strip(i: i32, total: f32, k: f32) -> (f32, f32) {
 fn tile(k: f32) -> f32 {
     (TILE * k).round() / k
 }
-/// How far from the pointer icons still grow. The next one is 42 away and gets about a fifth of it.
-const REACH: f32 = 60.0;
+/// How far from the pointer icons still grow: with it on the middle of one, the next keeps its size.
+const REACH: f32 = crate::views::bar::SLOT;
 
 pub fn px(r: Rect, k: f32) -> Rect {
     let (x, y) = ((r.x * k).round(), (r.y * k).round());
