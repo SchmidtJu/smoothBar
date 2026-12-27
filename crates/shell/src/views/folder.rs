@@ -6,7 +6,6 @@ use smooth_core::rect;
 
 const PAD: f32 = 7.0;
 const CELL: f32 = 44.0;
-const ICON: f32 = 28.0;
 pub const RENAME: (f32, f32) = (260.0, 62.0);
 
 fn apps<'a>(st: &'a State, id: &str) -> &'a [String] {
@@ -19,7 +18,7 @@ pub fn draw(ui: &mut Ui, id: &str) {
     ui.out.body = Some((ui.p.area().inset(PAD, PAD), apps(ui.st, id).len().max(1) as f32 * CELL));
 }
 pub fn body(ui: &mut Ui, id: &str) {
-    let (st, c) = (ui.st, ui.c);
+    let (st, c, icon) = (ui.st, ui.c, ui.st.cfg.bar.icon_size);
     let mut a = ui.p.area();
     for app in apps(st, id) {
         let r = a.cut_top(CELL).inset(2.0, 2.0);
@@ -32,7 +31,7 @@ pub fn body(ui: &mut Ui, id: &str) {
         s.drag = Some(app.clone());
         s.pic = s.drag.clone();
         let draw = ui.face(app);
-        ui.out.sprites.push(Sprite { key: app.clone(), r: r.center(ICON, ICON), draw, magnify: false });
+        ui.out.sprites.push(Sprite { key: app.clone(), r: r.center(icon, icon), draw, magnify: false });
         if let Some(t) = task {
             let col = if st.alert(t) { c.warn } else { c.accent };
             ui.out.sprites.push(Sprite { key: format!("dot:{app}"), r: rect(r.cx() - 3.0, r.bottom() - 4.0, 6.0, 3.0), draw: Drawn::Dot(col), magnify: false });
