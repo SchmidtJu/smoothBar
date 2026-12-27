@@ -11,7 +11,9 @@ use std::cmp::Ordering;
 pub const GAP: f32 = 8.0;
 pub const MARGIN: f32 = 8.0;
 /// The strip kept free for the bar.
-pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
+pub fn strip(st: &State) -> f32 {
+    bar::thickness(st) + MARGIN * 2.0 - 4.0
+}
 
 /// Places in units of the interface, on a screen of `w`×`h` such units. Fills in `ctx.apps`.
 /// `grown`: an island that has turned into a panel of that size; the others make room for it.
@@ -32,8 +34,8 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     let n = if here(Island::Apps) { st.tasks_on(monitor).len() } else { 0 };
     loop {
         let others: f32 = items.iter().filter(|i| i.kind != Island::Apps).map(|i| i.w + GAP).sum();
-        let (least, room) = (10.0 + bar::SLOT, ctx.w - MARGIN * 2.0 - others);
-        ctx.apps = fit_apps(n, bar::SLOT, least, room);
+        let (least, room) = (2.0 * bar::ends(st) + bar::slot(st), ctx.w - MARGIN * 2.0 - others);
+        ctx.apps = fit_apps(n, bar::slot(st), least, room);
         if ctx.apps >= n.min(4) && room >= least {
             break;
         }
@@ -59,14 +61,14 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         placed = grow(&placed, i, s.0, hold, ctx.w, GAP, MARGIN);
     }
     let bottom = st.cfg.bar.edge == Edge::Bottom;
-    let line = if bottom { ctx.h - MARGIN - bar::PILL_H / 2.0 } else { MARGIN + bar::PILL_H / 2.0 };
+    let half = bar::thickness(st) / 2.0;
+    let line = if bottom { ctx.h - MARGIN - half } else { MARGIN + half };
     let place = |p: Placed<Island>| {
-        let pill = face(p.kind) == Island::Pill;
-        let rest = if pill { bar::PILL_H } else { bar::H };
+        let rest = bar::rest_height(st, face(p.kind));
         let h = match grown {
             Some((i, s)) if i == p.kind => s.1,
-            _ if pill => bar::pill_height(st),
-            _ => bar::H,
+            _ if face(p.kind) == Island::Pill => bar::pill_height(st),
+            _ => rest,
         };
         // Panels grow away from the edge.
         (p.kind, rect(p.x, if bottom { line + rest / 2.0 - h } else { line - rest / 2.0 }, p.w, h))
@@ -86,7 +88,9 @@ pub fn rise(st: &State) -> f32 {
 /// Keep the whole row clear, even when a notification makes the pill taller.
 pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
     let gap = 6.0 + rise(st).max(4.0);
-    let inset = MARGIN + bar::pill_height(st) + gap;
+    let thick = bar::thickness(st);
+    let pill = (thick - bar::rest_height(st, Island::Pill)) / 2.0 + bar::pill_height(st);
+    let inset = MARGIN + thick.max(pill) + gap;
     let w = size.0.min((ctx.w - 2.0 * MARGIN).max(1.0));
     let h = size.1.min((ctx.h - inset - MARGIN).max(1.0));
     let x = (from.cx() - w / 2.0).clamp(MARGIN, (ctx.w - w - MARGIN).max(MARGIN));
@@ -97,8 +101,8 @@ pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
 /// A panel of size `s` that floats next to `from`, away from the edge.
 pub fn above(st: &State, ctx: Ctx, from: Rect, s: (f32, f32), gap: f32) -> Rect {
     let x = (from.cx() - s.0 / 2.0).clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN));
-    let bottom = ctx.h - MARGIN - bar::PILL_H;
-    let y = if st.cfg.bar.edge == Edge::Bottom { from.y.min(bottom + 3.0) - gap - s.1 } else { from.bottom().max(MARGIN + bar::PILL_H - 3.0) + gap };
+    let thick = MARGIN + bar::thickness(st);
+    let y = if st.cfg.bar.edge == Edge::Bottom { from.y.min(ctx.h - thick + 3.0) - gap - s.1 } else { from.bottom().max(thick - 3.0) + gap };
     rect(x, y.clamp(MARGIN, (ctx.h - s.1 - MARGIN).max(MARGIN)), s.0, s.1)
 }
 /// To the right of `from`, or to its left where there is no room.
@@ -110,9 +114,9 @@ pub fn beside(ctx: Ctx, from: Rect, s: (f32, f32)) -> Rect {
 }
 /// A menu at a point: beside the pointer, or next to the bar, never off the screen.
 pub fn at(st: &State, ctx: Ctx, x: f32, y: f32, s: (f32, f32)) -> Rect {
-    let bottom = st.cfg.bar.edge == Edge::Bottom;
-    if if bottom { y > ctx.h - STRIP } else { y < STRIP } {
-        return above(st, ctx, rect(x, if bottom { ctx.h - STRIP } else { STRIP }, 0.0, 0.0), s, 4.0);
+    let (bottom, strip) = (st.cfg.bar.edge == Edge::Bottom, strip(st));
+    if if bottom { y > ctx.h - strip } else { y < strip } {
+        return above(st, ctx, rect(x, if bottom { ctx.h - strip } else { strip }, 0.0, 0.0), s, 4.0);
     }
     let top = if y + s.1 > ctx.h - MARGIN { y - s.1 } else { y };
     rect(x.clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN)), top.clamp(MARGIN, (ctx.h - s.1 - MARGIN).max(MARGIN)), s.0, s.1)
@@ -350,6 +354,53 @@ mod tests {
         }
         st.cfg.bar.magnify = false;
         assert_eq!(rise(&st), 0.0);
+    }
+    /// The smallest, the usual and the largest sizes, and those that go together worst.
+    fn sizes(st: &mut State) -> Vec<smooth_core::config::Bar> {
+        let mut all = vec![];
+        for apps_height in [36.0, 40.0, 60.0] {
+            for island_height in [36.0, 40.0, 60.0] {
+                for content_percent in [80, 100, 130] {
+                    for (icon_size, app_gap) in [(16.0, 4.0), (26.0, 16.0), (32.0, 4.0), (32.0, 32.0)] {
+                        all.push(smooth_core::config::Bar { apps_height, island_height, content_percent, icon_size, app_gap, ..st.cfg.bar.clone() });
+                    }
+                }
+            }
+        }
+        all
+    }
+    #[test]
+    fn islands_of_any_size_share_a_line_and_stay_on_the_screen() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        assert_eq!((strip(&st), bar::slot(&st), bar::ends(&st)), (58.0, 42.0, 5.0));
+        let note = smooth_platform::notify::Note { id: 1, app: "Chat".into(), aumid: String::new(), title: "Anna".into(), body: "See you soon!".into(), at: 0, face: None, link: None };
+        let toast = crate::state::Toast { note, until: std::time::Instant::now() + std::time::Duration::from_secs(60), to: crate::state::To::Sender };
+        st.cfg.bar.order.push(Island::ShowDesktop);
+        for b in sizes(&mut st) {
+            st.cfg.bar = b;
+            for edge in [Edge::Bottom, Edge::Top] {
+                st.cfg.bar.edge = edge;
+                st.toast = None;
+                let row = islands(&st, &sh, &mut ctx, None);
+                let line = row[0].1.cy();
+                let near = |r: &Rect| if edge == Edge::Bottom { 1080.0 - r.bottom() } else { r.y };
+                let far = |r: &Rect| near(r) + r.h;
+                for (i, r) in &row {
+                    assert!((r.cy() - line).abs() < 0.01 && near(r) >= MARGIN - 0.01 && far(r) <= strip(&st), "{i:?} {r:?}");
+                    assert!(*i != Island::ShowDesktop || (r.w - r.h).abs() < 1.0, "{r:?}");
+                    let want = if *i == Island::Apps { st.cfg.bar.apps_height } else { st.cfg.bar.island_height };
+                    assert!(r.h >= want - 0.01, "{i:?} {r:?}");
+                }
+                assert!((row.iter().map(|i| near(&i.1)).fold(f32::MAX, f32::min) - MARGIN).abs() < 0.01);
+                assert!(row.windows(2).all(|p| p[1].1.x >= p[0].1.right() + GAP - 0.5), "{row:?}");
+                st.toast = Some(toast.clone());
+                for (_, r) in islands(&st, &sh, &mut ctx, None) {
+                    let p = popover(&st, ctx, r, (640.0, 500.0));
+                    assert!(near(&p) >= far(&r) + 9.9, "{p:?} {r:?}");
+                }
+            }
+        }
     }
     #[test]
     fn start_and_search_share_an_anchor() {

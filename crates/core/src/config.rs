@@ -242,6 +242,14 @@ pub struct Bar {
     pub reserve_space: bool,
     /// App icon size in device-independent pixels.
     pub icon_size: f32,
+    /// The room between two app icons.
+    pub app_gap: f32,
+    /// How high the island with the apps is.
+    pub apps_height: f32,
+    /// How high the other islands are. The pill is a little higher.
+    pub island_height: f32,
+    /// How large everything on the other islands is.
+    pub content_percent: u32,
     pub magnify: bool,
     /// How large an app icon gets under the pointer, compared to its usual size.
     pub magnify_percent: u32,
@@ -377,6 +385,12 @@ impl Bar {
 impl Bar {
     pub const ICON_SIZE_MIN: f32 = 16.0;
     pub const ICON_SIZE_MAX: f32 = 32.0;
+    pub const APP_GAP_MIN: f32 = 4.0;
+    pub const APP_GAP_MAX: f32 = 32.0;
+    pub const HEIGHT_MIN: f32 = 36.0;
+    pub const HEIGHT_MAX: f32 = 60.0;
+    pub const CONTENT_MIN: u32 = 80;
+    pub const CONTENT_MAX: u32 = 130;
     pub const MAGNIFY_MIN: u32 = 110;
     /// Icons are painted with twice the pixels, beyond that they would blur.
     pub const MAGNIFY_MAX: u32 = 200;
@@ -506,6 +520,10 @@ impl Default for Bar {
             hide: Hide::Never,
             reserve_space: true,
             icon_size: 26.0,
+            app_gap: 16.0,
+            apps_height: 40.0,
+            island_height: 40.0,
+            content_percent: 100,
             magnify: true,
             magnify_percent: 140,
             middle_click_closes: false,
@@ -618,7 +636,12 @@ impl Config {
         }
         self.bar.repair_folders();
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
-        self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
+        let px = |v: f32, min: f32, max: f32, usual: f32| if v.is_finite() { v.clamp(min, max).round() } else { usual };
+        self.bar.icon_size = px(self.bar.icon_size, Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX, 26.0);
+        self.bar.app_gap = px(self.bar.app_gap, Bar::APP_GAP_MIN, Bar::APP_GAP_MAX, 16.0);
+        self.bar.apps_height = px(self.bar.apps_height, Bar::HEIGHT_MIN, Bar::HEIGHT_MAX, 40.0);
+        self.bar.island_height = px(self.bar.island_height, Bar::HEIGHT_MIN, Bar::HEIGHT_MAX, 40.0);
+        self.bar.content_percent = self.bar.content_percent.clamp(Bar::CONTENT_MIN, Bar::CONTENT_MAX);
         self.bar.magnify_percent = self.bar.magnify_percent.clamp(Bar::MAGNIFY_MIN, Bar::MAGNIFY_MAX);
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
@@ -716,6 +739,7 @@ mod tests {
         c.bar.main_pill = false;
         c.bar.floating_panels = true;
         c.bar.magnify_percent = 165;
+        (c.bar.app_gap, c.bar.apps_height, c.bar.island_height, c.bar.content_percent) = (8.0, 52.0, 44.0, 115);
         c.bar.main_only = vec![Island::Pill, Island::ScreenTime];
         c.bar.screens.insert(r"\\?\DISPLAY#GSM5B7F#5&1&0&UID4352#{e6f0}".into(), Zones { right: vec![Island::Status], ..Default::default() });
         assert!(!c.bar.order.contains(&Island::ShowDesktop));
@@ -810,6 +834,17 @@ mod tests {
         assert_eq!((percent(""), percent("[bar]\nmagnify_percent = 165")), (140, 165));
         assert_eq!((percent("[bar]\nmagnify_percent = 0"), percent("[bar]\nmagnify_percent = 900")), (110, 200));
         assert_eq!(percent("[bar]\nmagnify_percent = -5"), 140);
+    }
+    #[test]
+    fn sizes_of_the_islands_keep_the_old_defaults_and_their_limits() {
+        let sizes = |s: &str| {
+            let b = Config::parse(s).bar;
+            (b.app_gap, b.apps_height, b.island_height, b.content_percent)
+        };
+        assert_eq!(sizes("[bar]\nicon_size = 30.0"), (16.0, 40.0, 40.0, 100));
+        assert_eq!(sizes("[bar]\napp_gap = 0.0\napps_height = 1.0\nisland_height = -9.0\ncontent_percent = 1"), (4.0, 36.0, 36.0, 80));
+        assert_eq!(sizes("[bar]\napp_gap = 999.0\napps_height = 999.0\nisland_height = 999.0\ncontent_percent = 999"), (32.0, 60.0, 60.0, 130));
+        assert_eq!(sizes("[bar]\napp_gap = nan\napps_height = inf\nisland_height = nan\ncontent_percent = 100"), (16.0, 40.0, 40.0, 100));
     }
     #[test]
     fn values_are_clamped() {

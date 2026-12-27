@@ -290,7 +290,7 @@ impl Overlay {
             self.strip_at = None;
             return;
         }
-        let height = (layout::STRIP * self.scale).round() as i32;
+        let height = (layout::strip(st) * self.scale).round() as i32;
         self.strip.get_or_insert_with(|| Strip::new(self.show, win::STRIP)).set(&self.m, st.cfg.bar.edge == Edge::Top, height);
         self.strip_at = Some(Instant::now());
     }
@@ -299,7 +299,7 @@ impl Overlay {
         if self.strip.is_none() || self.strip_at.is_some_and(|t| t.elapsed() < Duration::from_secs(1)) {
             return;
         }
-        let height = (layout::STRIP * self.scale).round() as i32;
+        let height = (layout::strip(st) * self.scale).round() as i32;
         let top = st.cfg.bar.edge == Edge::Top;
         if smooth_platform::taskbar::work_area(self.m.id).is_some_and(|w| smooth_platform::taskbar::strip_uncovered(w, &self.m, top, height)) {
             self.reserve(st, true);
@@ -307,7 +307,7 @@ impl Overlay {
     }
     /// The part of the monitor the bar needs, down to the edge: `left, top, right, bottom`.
     pub fn area(&self, st: &State) -> (i32, i32, i32, i32) {
-        let (m, h) = (&self.m, ((layout::STRIP + 4.0 - layout::MARGIN) * self.scale).round() as i32);
+        let (m, h) = (&self.m, ((layout::strip(st) + 4.0 - layout::MARGIN) * self.scale).round() as i32);
         match st.cfg.bar.edge {
             Edge::Bottom => (m.x, m.y + m.h - h, m.x + m.w, m.y + m.h),
             Edge::Top => (m.x, m.y, m.x + m.w, m.y + h),
@@ -761,7 +761,8 @@ impl Overlay {
     fn carry(&self, st: &State, motion: Motion, from: Option<f32>, which: impl Fn(Island) -> Option<bool>) -> Duration {
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         let x = from.unwrap_or(self.ctx.w / 2.0);
-        let dy = if st.cfg.bar.edge == Edge::Bottom { 76.0 } else { -76.0 } * self.scale;
+        let out = (views::bar::thickness(st) + 30.0) * self.scale;
+        let dy = if st.cfg.bar.edge == Edge::Bottom { out } else { -out };
         // An island alone comes out from below itself.
         let far = |r: Rect| if self.alone { 0.0 } else { (r.x - x).max(x - r.right()).max(0.0) };
         let list: Vec<_> = self.bar.iter().filter_map(|(i, s)| Some((*i, s, &self.carriers.iter().find(|c| c.0 == *i)?.1, which(*i)?))).collect();
@@ -899,7 +900,7 @@ impl Overlay {
         let h = w * to.h / to.w;
         let on = |at: i32, size: f32, all: i32| (at as f32 - size / 2.0).clamp(12.0 * k, (all as f32 - size - 12.0 * k).max(12.0 * k));
         let from = rect(on(at.0 - self.m.x, w, self.m.w), on(at.1 - self.m.y, h, self.m.h), w, h);
-        let v = smooth_compose::play::fly(&self.gfx, b, k, from, to, views::bar::SHOT_ROUND * k, f.fresh, time).ok()?;
+        let v = smooth_compose::play::fly(&self.gfx, b, k, from, to, views::bar::SHOT_ROUND * views::bar::zoom(st) * k, f.fresh, time).ok()?;
         self.panels.Children().and_then(|c| c.InsertAtTop(&v)).ok()?;
         self.shot_flight = Some(v);
         Some(time)

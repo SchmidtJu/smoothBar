@@ -135,6 +135,10 @@ pub enum Slide {
     Seek,
     Tint,
     IconSize,
+    AppGap,
+    AppsHeight,
+    IslandHeight,
+    Content,
     Magnify,
 }
 

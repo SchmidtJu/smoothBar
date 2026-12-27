@@ -11,6 +11,8 @@ those who use Smooth: what they will notice, in plain words.
   A click on the folder slides a column with its apps out of the bar, and it slides back when the pointer moves away.
   Drag the apps in it to put them in order.
 - You choose how large an app icon gets under the pointer, up to twice its size: Settings → Bar → Apps → "Size while pointing".
+- You choose how high the islands are, how far the apps stand apart, and how large the icons and texts on the other islands are:
+  Settings → Bar → Islands and Apps.
 
 ### Better
 

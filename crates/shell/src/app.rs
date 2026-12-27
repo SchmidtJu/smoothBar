@@ -77,6 +77,8 @@ pub enum Tick {
     Clean,
     Save,
     Restyle,
+    /// The bar has another height now, and maximised windows make room for it.
+    Strip,
     Display,
     Trim,
     /// The second click of a double click on a tray icon did not come.
@@ -701,6 +703,10 @@ impl App {
             Tick::Clean => crate::update::clean(),
             Tick::Save => self.save(),
             Tick::Restyle => self.restyle(),
+            Tick::Strip => {
+                self.reserve();
+                self.look_around();
+            }
             Tick::Display => self.rebuild(),
             Tick::Trim => {
                 if self.shown.panel.is_none() {
@@ -1563,7 +1569,7 @@ impl App {
         self.depth(s).is_some_and(|d| (d as f32) <= (6.0 * s.scale).max(4.0))
     }
     fn near(&self, s: &Overlay) -> bool {
-        self.depth(s).is_some_and(|d| (d as f32) < 80.0 * s.scale)
+        self.depth(s).is_some_and(|d| (d as f32) < (crate::layout::strip(&self.st) + 22.0) * s.scale)
     }
 
     fn power(&mut self) -> bool {
@@ -2198,8 +2204,18 @@ impl App {
         if (was.bar.order != now.bar.order || was.bar.disk != now.bar.disk) && now.bar.order.contains(&Island::Disk) {
             self.later(Tick::Stats, 0);
         }
-        if was.bar.icons != now.bar.icons || was.bar.magnify != now.bar.magnify || was.bar.magnify_percent != now.bar.magnify_percent || was.bar.icon_size != now.bar.icon_size {
+        if was.bar.icons != now.bar.icons
+            || was.bar.magnify != now.bar.magnify
+            || was.bar.magnify_percent != now.bar.magnify_percent
+            || was.bar.icon_size != now.bar.icon_size
+            || was.bar.app_gap != now.bar.app_gap
+        {
             self.after(Tick::Restyle, 0);
+        }
+        let heights = |c: &Config| (c.bar.apps_height, c.bar.island_height, c.bar.content_percent);
+        if heights(&was) != heights(&now) {
+            // Not at every step of a slider: each time all maximised windows change their size.
+            self.later(Tick::Strip, 300);
         }
         self.dirty = topic::ALL;
     }

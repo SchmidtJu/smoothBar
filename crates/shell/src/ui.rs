@@ -176,6 +176,16 @@ pub struct Out {
     pub edits: Vec<(Field, Rect, f32)>,
 }
 
+impl Out {
+    /// Take over what was declared on an island, which is painted `k` times as large and `by` further in.
+    pub fn take_zoomed(&mut self, o: Out, by: f32, k: f32) {
+        let place = |r: Rect| rect(by + r.x * k, by + r.y * k, r.w * k, r.h * k);
+        self.spots.extend(o.spots.into_iter().map(|s| Spot { r: place(s.r), glow: s.glow.map(|q| q * k), ..s }));
+        self.wave = o.wave.map(|(r, c)| (place(r), c));
+        self.marquee = o.marquee.map(|(r, t, s)| (place(r), t, TextStyle { size: s.size * k, ..s }));
+    }
+}
+
 pub struct Ui<'a, 'p> {
     pub p: &'a mut Painter<'p>,
     pub st: &'a State,

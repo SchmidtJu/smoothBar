@@ -48,8 +48,8 @@ pub enum Grab {
 
 /// Pointer travel that turns a click into a drag.
 const APP_DRAG: f32 = 5.0;
-/// How close to the middle of a folder an app has to be let go to end up in it.
-const INTO: f32 = 12.0;
+/// How close to the middle of a folder an app has to be let go to end up in it, as a part of the way from one app to the next.
+const INTO: f32 = 12.0 / 42.0;
 const ISLAND_DRAG: f32 = 9.0;
 const TAKE_DRAG: f32 = 6.0;
 /// A click on a preview may be a hurried one.
@@ -587,7 +587,11 @@ impl App {
             }
             Slide::Tint => self.set(|c| c.look.tint = 0.3 + 0.65 * v),
             Slide::IconSize => self.set(|c| c.bar.icon_size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round()),
+            Slide::AppGap => self.set(|c| c.bar.app_gap = (Bar::APP_GAP_MIN + (Bar::APP_GAP_MAX - Bar::APP_GAP_MIN) * v).round()),
+            Slide::AppsHeight => self.set(|c| c.bar.apps_height = (Bar::HEIGHT_MIN + (Bar::HEIGHT_MAX - Bar::HEIGHT_MIN) * v).round()),
+            Slide::IslandHeight => self.set(|c| c.bar.island_height = (Bar::HEIGHT_MIN + (Bar::HEIGHT_MAX - Bar::HEIGHT_MIN) * v).round()),
             // In steps of five.
+            Slide::Content => self.set(|c| c.bar.content_percent = Bar::CONTENT_MIN + ((Bar::CONTENT_MAX - Bar::CONTENT_MIN) as f32 * v / 5.0).round() as u32 * 5),
             Slide::Magnify => self.set(|c| c.bar.magnify_percent = Bar::MAGNIFY_MIN + ((Bar::MAGNIFY_MAX - Bar::MAGNIFY_MIN) as f32 * v / 5.0).round() as u32 * 5),
         }
     }
@@ -611,7 +615,7 @@ impl App {
         let centres: Vec<(String, f32)> = s.page.out.spots.iter().filter_map(|p| Some((p.drag.clone()?, p.r.cx() + s.rect.x))).collect();
         let Some(from) = centres.iter().position(|c| c.0 == id) else { return };
         let folders: Vec<_> = centres.iter().filter(|c| is_folder(&c.0) && !is_folder(&id)).collect();
-        let now = over(&folders.iter().map(|c| c.1).collect::<Vec<_>>(), x, INTO).map(|i| folders[i].0.clone());
+        let now = over(&folders.iter().map(|c| c.1).collect::<Vec<_>>(), x, INTO * crate::views::bar::slot(&self.st)).map(|i| folders[i].0.clone());
         if now != was {
             // The folder gives way to what is about to go into it.
             for (f, p) in [(&was, Poke::Up), (&now, Poke::Down)] {

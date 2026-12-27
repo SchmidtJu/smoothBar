@@ -12,9 +12,10 @@ use smooth_core::i18n::{plural, span, tr, weekday_short};
 use smooth_core::{rect, Rect};
 use smooth_platform::media::{Cmd, Track};
 
+/// How high what is on an island and on the pill is laid out. Then it is zoomed, and gets a margin
+/// that makes the island as high as it should be.
 pub const H: f32 = 40.0;
 pub const PILL_H: f32 = 46.0;
-pub const SLOT: f32 = 42.0;
 /// The sprite of the mark, among those of the apps.
 const START: &str = "start:";
 /// The picture of a screenshot in the pill.
@@ -30,6 +31,8 @@ struct Flow<'u, 'a, 'p> {
     c: Palette,
     x: f32,
     h: f32,
+    /// How far the island goes on above and below. What can be clicked goes on as well.
+    pad: f32,
 }
 impl<'a, 'p> Flow<'_, 'a, 'p> {
     fn add(&mut self, w: f32, f: impl FnOnce(&mut Ui<'a, 'p>, Rect)) {
@@ -56,23 +59,59 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
 }
 
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
-    let h = if i == Island::Pill { pill_height(st) } else { H };
-    let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h };
+    let (inside, k, pad) = frame(st, i);
+    let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h: inside, pad: pad / k };
     island(&mut f, st, ctx, i);
-    (f.x.ceil(), h)
+    // A hair less, or a rounding error would cost a whole unit.
+    let w = if f.x > 0.0 { f.x * k + 2.0 * pad } else { 0.0 };
+    ((w - 0.001).ceil(), inside * k + 2.0 * pad)
+}
+/// How high an island is laid out, how much it is zoomed, and the margin around that. The apps have sizes of their own.
+fn frame(st: &State, i: Island) -> (f32, f32, f32) {
+    if i == Island::Apps {
+        return (st.cfg.bar.apps_height, 1.0, 0.0);
+    }
+    let k = zoom(st);
+    let inside = match i {
+        Island::Pill if st.pill() == Pill::Toast => 62.0,
+        Island::Pill => PILL_H,
+        _ => H,
+    };
+    // An island does not get smaller than what is on it.
+    (inside, k, ((st.cfg.bar.island_height - H * k) / 2.0).max(-4.0 * k))
+}
+/// How much larger than usual everything is on the islands other than the apps.
+pub fn zoom(st: &State) -> f32 {
+    st.cfg.bar.content_percent as f32 / 100.0
+}
+/// How high an island is, whatever the pill has to say.
+pub fn rest_height(st: &State, i: Island) -> f32 {
+    let (inside, k, pad) = frame(st, i);
+    (if i == Island::Pill { PILL_H } else { inside }) * k + 2.0 * pad
 }
 pub fn pill_height(st: &State) -> f32 {
-    match st.pill() {
-        Pill::Toast => 62.0,
-        _ => PILL_H,
-    }
+    let (inside, k, pad) = frame(st, Island::Pill);
+    inside * k + 2.0 * pad
+}
+/// How high the highest island is at rest. All of them share its middle.
+pub fn thickness(st: &State) -> f32 {
+    rest_height(st, Island::Pill).max(rest_height(st, Island::Apps))
+}
+/// From one app to the next.
+pub fn slot(st: &State) -> f32 {
+    st.cfg.bar.icon_size + st.cfg.bar.app_gap
+}
+/// What is left of the first app and right of the last. Close together they still keep clear of the round ends.
+pub fn ends(st: &State) -> f32 {
+    let b = &st.cfg.bar;
+    ((13.0 - b.app_gap / 2.0).max(5.0) + (b.apps_height - H) / 2.0).max(0.0)
 }
 pub fn draw(ui: &mut Ui, i: Island) {
-    let (st, ctx, c, h) = (ui.st, ui.ctx, ui.c, ui.p.area().h);
+    let (st, ctx, c) = (ui.st, ui.ctx, ui.c);
     let sh = ui.p.shared();
     if let Some(whole) = whole(st, i) {
         let a = ui.p.area();
-        let s = ui.spot(a, &whole.0, a.h / 2.0, whole.1);
+        let s = ui.spot(a, &whole.0, super::radius(&What::Island(i), a.h), whole.1);
         s.alt = Act::Open(What::Menu(Menu::Bar));
         s.detail = detail(st, i);
         s.take = st.shot.map(|s| s.id).filter(|_| i == Island::Pill && st.pill() == Pill::Shot);
@@ -83,7 +122,17 @@ pub fn draw(ui: &mut Ui, i: Island) {
             _ => None,
         };
     }
-    island(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h }, st, ctx, i);
+    let (h, k, pad) = frame(st, i);
+    if i == Island::Apps {
+        return island(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h, pad }, st, ctx, i);
+    }
+    let mut out = Out::default();
+    ui.p.zoomed(ui.p.area().inset(pad, pad), k, |p| {
+        let mut on = Ui::new(p, st, ctx);
+        island(&mut Flow { ui: Some(&mut on), sh, c, x: 0.0, h, pad: pad / k }, st, ctx, i);
+        out = on.out;
+    });
+    ui.out.take_zoomed(out, pad, k);
 }
 
 /// What an island says, in words.
@@ -249,15 +298,16 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
     if pins.is_empty() {
         return;
     }
-    let slots = ((ctx.w * 0.18 / 32.0) as usize).max(2);
+    let slots = ((ctx.w * 0.18 / (32.0 * zoom(st))) as usize).max(2);
     let visible = if pins.len() > slots { slots - 1 } else { pins.len() };
+    let h = f.h - 8.0 + 2.0 * f.pad;
     f.gap(5.0);
     for &i in &pins[..visible] {
-        f.add(32.0, |ui, r| super::quick::tray_icon(ui, i, r.center(32.0, 32.0)));
+        f.add(32.0, |ui, r| super::quick::tray_icon(ui, i, r.center(32.0, h)));
     }
     if visible < pins.len() {
         f.add(36.0, |ui, r| {
-            let q = r.center(36.0, 32.0);
+            let q = r.center(36.0, h);
             ui.center(&format!("+{}", pins.len() - visible), q, 12.0, 600, ui.c.dim);
             ui.spot(q, tr("In the background"), 11.0, Act::Open(What::Quick(Quick::Main)));
         });
@@ -326,9 +376,9 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.gap(9.0);
                 draw(f);
                 f.gap(9.0);
-                let r = rect(from, 4.0, f.x - from, f.h - 8.0);
+                let r = rect(from, 4.0 - f.pad, f.x - from, f.h - 8.0 + 2.0 * f.pad);
                 if let Some(ui) = &mut f.ui {
-                    let s = ui.spot(r, label, 16.0, act);
+                    let s = ui.spot(r, label, r.h / 2.0, act);
                     s.alt = Act::Open(What::Menu(Menu::Bar));
                     s.detail = detail;
                 }
@@ -508,10 +558,10 @@ pub fn level_color(c: &Palette, level: u8) -> Color {
 
 fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let c = f.c;
-    let icon = st.cfg.bar.icon_size;
-    f.gap(5.0);
-    f.add(SLOT, |ui, r| {
-        let a = r.center(36.0, 32.0);
+    let (icon, slot, h) = (st.cfg.bar.icon_size, slot(st), f.h);
+    f.gap(ends(st));
+    f.add(slot, |ui, r| {
+        let a = r.center(slot - 6.0, h - 8.0);
         ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw: Drawn::Mark, magnify: true });
         let s = ui.spot(a, tr("Start"), 11.0, Act::Toggle(What::Start));
         s.alt = Act::Open(What::Menu(Menu::Power));
@@ -522,13 +572,13 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let tasks = st.tasks_on(ctx.monitor);
     let n = tasks.len().min(ctx.apps);
     for t in &tasks[..n] {
-        f.add(SLOT, |ui, r| {
+        f.add(slot, |ui, r| {
             let name = st.app_name(&t.id);
             let on = t.windows.contains(&st.active);
             let alert = st.alert(t);
             let open = if t.windows.is_empty() { String::new() } else { format!(", {}", plural(t.windows.len() as u64, "window", "windows")) };
             let (act, menu) = st.button(&t.id);
-            let s = ui.spot(r.center(38.0, 34.0), &format!("{name}{open}"), 11.0, act);
+            let s = ui.spot(r.center(slot - 4.0, h - 6.0), &format!("{name}{open}"), 11.0, act);
             s.alt = Act::Open(What::Menu(menu));
             s.glow = None;
             s.tip = Some(name);
@@ -552,18 +602,18 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                 } else {
                     c.faint
                 };
-                ui.out.sprites.push(Sprite { key: format!("dot:{}", t.id), r: rect(r.cx() - w / 2.0, r.bottom() - 6.0, w, 3.4), draw: Drawn::Dot(col), magnify: false });
+                ui.out.sprites.push(Sprite { key: format!("dot:{}", t.id), r: rect(r.cx() - w / 2.0, r.bottom() - 0.15 * h, w, 3.4), draw: Drawn::Dot(col), magnify: false });
             }
         });
     }
     if n < tasks.len() {
-        f.add(SLOT, |ui, r| {
+        f.add(slot, |ui, r| {
             let alert = tasks[n..].iter().any(|t| st.alert(t));
             ui.p.icon(g::MORE, r, 16.0, if alert { c.warn } else { c.dim });
-            ui.spot(r.center(36.0, 32.0), tr("More apps"), 11.0, Act::Toggle(What::Widget(Island::Apps))).glow = None;
+            ui.spot(r.center(slot - 6.0, h - 8.0), tr("More apps"), 11.0, Act::Toggle(What::Widget(Island::Apps))).glow = None;
         });
     }
-    f.gap(5.0);
+    f.gap(ends(st));
 }
 
 /// What an agent is up to.
@@ -595,11 +645,15 @@ pub fn music_color(st: &State) -> Color {
     st.cover.as_ref().and_then(|c| c.2).filter(|_| st.cfg.look.album_colour).unwrap_or(st.pal.accent)
 }
 
-/// Where the picture of a screenshot sits in the pill.
-pub fn shot_place(st: &State) -> Option<Rect> {
+/// How wide the picture of a screenshot is laid out in the pill.
+fn shot_width(st: &State) -> Option<f32> {
     let p = st.stash.get(st.shot?.id)?.picture?;
-    let w = (SHOT_H * p.w as f32 / p.h.max(1) as f32).clamp(SHOT_H, 64.0).round();
-    Some(rect(SHOT_GAP, (PILL_H - SHOT_H) / 2.0, w, SHOT_H))
+    Some((SHOT_H * p.w as f32 / p.h.max(1) as f32).clamp(SHOT_H, 64.0).round())
+}
+/// Where it is on the pill in the end.
+pub fn shot_place(st: &State) -> Option<Rect> {
+    let (h, k, pad) = frame(st, Island::Pill);
+    Some(rect(pad + SHOT_GAP * k, pad + (h - SHOT_H) / 2.0 * k, shot_width(st)? * k, SHOT_H * k))
 }
 
 fn pill(f: &mut Flow, st: &State) {
@@ -698,10 +752,10 @@ fn pill(f: &mut Flow, st: &State) {
             f.gap(12.0);
         }
         Pill::Shot => {
-            let Some((shot, item, place)) = st.shot.and_then(|s| Some((s, st.stash.get(s.id)?, shot_place(st)?))) else { return };
+            let Some((shot, item, w)) = st.shot.and_then(|s| Some((s, st.stash.get(s.id)?, shot_width(st)?))) else { return };
             f.gap(SHOT_GAP);
-            f.add(place.w, |ui, r| {
-                let r = r.center(place.w, place.h);
+            f.add(w, |ui, r| {
+                let r = r.center(w, SHOT_H);
                 match item.face().and_then(|p| st.icon(&format!("{}{p}", crate::icons::BIG))) {
                     Some(b) if !shot.away => {
                         ui.p.image(&b, r, SHOT_ROUND, 1.0);
@@ -803,6 +857,22 @@ mod tests {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         let st = State::new(Default::default(), look);
         assert!(matches!(whole(&st, Island::ShowDesktop), Some((_, Act::ShowDesktop))));
+    }
+
+    #[test]
+    fn the_picture_of_a_screenshot_stays_inside_the_pill() {
+        use super::*;
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut st = State::new(Default::default(), look);
+        st.stash.push(smooth_core::stash::StashKind::Image("a.png".into()), 1, Some(smooth_core::stash::Picture { w: 1920, h: 1080, bytes: 1, shot: true }));
+        let id = st.stash.items[0].id;
+        st.shot = Some(Shot { id, until: std::time::Instant::now() + std::time::Duration::from_secs(60), away: false });
+        assert_eq!(shot_place(&st), Some(rect(6.0, 6.0, 60.0, 34.0)));
+        for (height, percent) in [(36.0, 80), (36.0, 130), (60.0, 80), (60.0, 130)] {
+            (st.cfg.bar.island_height, st.cfg.bar.content_percent) = (height, percent);
+            let (r, h) = (shot_place(&st).unwrap(), rest_height(&st, Island::Pill));
+            assert!(r.x > 0.0 && r.y > 0.0 && (r.cy() - h / 2.0).abs() < 0.01, "{r:?} in {h}");
+        }
     }
 
     #[test]
