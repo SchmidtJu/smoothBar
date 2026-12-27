@@ -25,7 +25,7 @@ pub fn body(ui: &mut Ui, id: &str) {
         let r = a.cut_top(CELL).inset(2.0, 2.0);
         let name = st.app_name(app);
         let task = st.tasks.iter().find(|t| t.id == *app && !t.windows.is_empty());
-        let open = task.map_or(String::new(), |t| format!(", {}", plural(t.windows.len() as u64, "window", "windows", ["okno", "okna", "okien"])));
+        let open = task.map_or(String::new(), |t| format!(", {}", plural(t.windows.len() as u64, "window", "windows")));
         let s = ui.spot(r, &format!("{name}{open}"), 13.0, Act::App(app.clone()));
         s.alt = Act::Open(What::Menu(Menu::App(app.clone())));
         s.tip = Some(name);

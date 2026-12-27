@@ -56,7 +56,6 @@ choice!(MotionStyle { Springy, Calm });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
 choice!(Clock { Auto, H24, H12 });
 choice!(Units { Celsius, Fahrenheit });
-choice!(Lang { Auto, En, Pl });
 choice!(Size { Normal, Small, Large, Larger });
 choice!(Engine { Google, DuckDuckGo, Bing, Brave });
 
@@ -108,6 +107,7 @@ pub enum Island {
     ScreenTime,
     Wallpaper,
     Tray,
+    ShowDesktop,
 }
 
 impl Island {
@@ -125,6 +125,7 @@ impl Island {
         Island::ScreenTime,
         Island::Wallpaper,
         Island::Tray,
+        Island::ShowDesktop,
     ];
     /// The pill and the apps are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
@@ -184,7 +185,8 @@ pub struct Config {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct General {
-    pub language: Lang,
+    /// `auto`, or the code of one of the languages in `i18n`.
+    pub language: String,
     pub name: String,
     pub size: Size,
     pub replace_taskbar: bool,
@@ -353,9 +355,17 @@ impl Bar {
         let mut z = self.screens.get(screen).cloned().unwrap_or_default();
         let mut seen = std::collections::HashSet::new();
         z.lists().into_iter().for_each(|l| l.retain(|i| seen.insert(*i)));
+        // At the end of the order, the button for the desktop goes to the corner, where Windows has its own.
+        let order = match self.order.split_last() {
+            Some((Island::ShowDesktop, rest)) if !seen.contains(&Island::ShowDesktop) => {
+                z.put(Island::ShowDesktop, Zone::Right, &[], None);
+                rest
+            }
+            _ => &self.order[..],
+        };
         // One that is new here comes before the one it precedes in the order.
-        for (n, i) in self.order.iter().enumerate().rev().filter(|(_, i)| !seen.contains(i)) {
-            let next = self.order.get(n + 1).copied();
+        for (n, i) in order.iter().enumerate().rev().filter(|(_, i)| !seen.contains(i)) {
+            let next = order.get(n + 1).copied();
             z.put(*i, next.map_or(Zone::Middle, |k| z.of(k)), &[], next);
         }
         z
@@ -429,6 +439,8 @@ pub struct Feeds {
 pub struct Ai {
     /// Read what T3 Code knows.
     pub t3: bool,
+    /// Read what the Claude app and Claude Code tell.
+    pub claude: bool,
     pub codex: bool,
     /// Files and https addresses with numbers of one's own.
     pub sources: Vec<String>,
@@ -443,7 +455,7 @@ pub struct Ai {
 impl Default for General {
     fn default() -> Self {
         Self {
-            language: Lang::Auto,
+            language: crate::i18n::AUTO.into(),
             name: String::new(),
             size: Size::Normal,
             replace_taskbar: true,
@@ -535,7 +547,7 @@ impl Default for Feeds {
 
 impl Default for Ai {
     fn default() -> Self {
-        Self { t3: true, codex: true, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
+        Self { t3: true, claude: true, codex: true, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
     }
 }
 impl Ai {
@@ -582,7 +594,15 @@ impl Config {
         c.repair();
         c
     }
+    /// Does anything need the notifications of other programs? If not, nobody reads them.
+    pub fn reads_notifications(&self) -> bool {
+        self.home.notifications || self.alerts.in_pill || self.alerts.codes
+    }
     pub fn repair(&mut self) {
+        // A language this version does not have, from a newer one or a typo, follows the system.
+        if crate::i18n::find(&self.general.language).is_none() {
+            self.general.language = crate::i18n::AUTO.into();
+        }
         let mut seen = std::collections::HashSet::new();
         self.bar.order.retain(|i| seen.insert(*i));
         for (must, at) in [(Island::Pill, self.bar.order.len() / 2), (Island::Status, 0), (Island::Apps, usize::MAX)] {
@@ -690,6 +710,8 @@ mod tests {
         c.bar.floating_panels = true;
         c.bar.main_only = vec![Island::Pill, Island::ScreenTime];
         c.bar.screens.insert(r"\\?\DISPLAY#GSM5B7F#5&1&0&UID4352#{e6f0}".into(), Zones { right: vec![Island::Status], ..Default::default() });
+        assert!(!c.bar.order.contains(&Island::ShowDesktop));
+        c.bar.order.push(Island::ShowDesktop);
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
 
@@ -733,9 +755,23 @@ mod tests {
         z.put(Status, Zone::Middle, &b.order, Some(Pill));
         z.put(Cpu, Zone::Left, &b.order, None);
         assert_eq!((z.all(), z.of(Cpu), z.of(Status)), (vec![Cpu, Status, Pill, Apps], Zone::Left, Zone::Middle));
+        // The button for the desktop goes to the corner without taking anyone along, unless it stands elsewhere.
+        b.order.push(ShowDesktop);
+        assert_eq!((b.zones("a").right, b.zones("b").middle.last(), b.zones("b").right), (vec![Cpu, Tray, Status, ShowDesktop], Some(&Disk), vec![ShowDesktop]));
+        b.order.rotate_right(1);
+        assert_eq!((b.zones("b").middle[0], b.zones("b").right), (ShowDesktop, vec![]));
         // By hand, one can be named twice.
         b.screens.insert("a".into(), Zones { left: vec![Pill, Pill], right: vec![Pill, Apps], ..Default::default() });
         assert_eq!(b.zones("a").all().iter().filter(|i| **i == Pill).count(), 1);
+    }
+    #[test]
+    fn languages_round_trip() {
+        for lang in ["auto", "en", "pl", "ru"] {
+            let c = Config::parse(&format!("[general]\nlanguage = \"{lang}\"\n"));
+            assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+            assert_eq!(c.general.language, lang);
+        }
+        assert_eq!(Config::parse("[general]\nlanguage = \"unknown\"\n").general.language, "auto");
     }
     #[test]
     fn one_bad_value_costs_one_value() {
