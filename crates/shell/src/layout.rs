@@ -74,9 +74,18 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     placed.into_iter().map(place).collect()
 }
 
+/// How much further than usual an app reaches from the edge while the pointer is on it.
+pub fn rise(st: &State) -> f32 {
+    let b = &st.cfg.bar;
+    if b.magnify {
+        (b.icon_size * (b.magnify_percent as f32 / 100.0 - 1.0)).round()
+    } else {
+        0.0
+    }
+}
 /// Keep the whole row clear, even when a notification makes the pill taller.
 pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
-    let gap = if st.cfg.bar.magnify { 16.0 } else { 10.0 };
+    let gap = 6.0 + rise(st).max(4.0);
     let inset = MARGIN + bar::pill_height(st) + gap;
     let w = size.0.min((ctx.w - 2.0 * MARGIN).max(1.0));
     let h = size.1.min((ctx.h - inset - MARGIN).max(1.0));
@@ -320,6 +329,27 @@ mod tests {
                 }
             }
         }
+    }
+    #[test]
+    fn panels_clear_the_largest_app() {
+        let (ctx, mut st) = screen(1920.0, 1080.0);
+        assert_eq!(rise(&st), 10.0);
+        use smooth_core::config::Bar;
+        let b = &mut st.cfg.bar;
+        (b.icon_size, b.magnify_percent) = (Bar::ICON_SIZE_MAX, Bar::MAGNIFY_MAX);
+        // From the edge to the far side of the picture, which grows away from the edge.
+        let reach = MARGIN + bar::PILL_H / 2.0 + st.cfg.bar.icon_size / 2.0 + 1.0 + rise(&st);
+        for edge in [Edge::Bottom, Edge::Top] {
+            st.cfg.bar.edge = edge;
+            let y = if edge == Edge::Bottom { ctx.h - MARGIN - bar::PILL_H / 2.0 } else { MARGIN + bar::PILL_H / 2.0 };
+            let from = rect(900.0, y - 17.0, 38.0, 34.0);
+            for r in [popover(&st, ctx, from, (640.0, 500.0)), above(&st, ctx, from, (80.0, 30.0), 9.0 + rise(&st)), above(&st, ctx, from, (58.0, 200.0), rise(&st).max(10.0))] {
+                let near = if edge == Edge::Bottom { ctx.h - r.bottom() } else { r.y };
+                assert!(near >= reach, "{r:?} at {edge:?}: {near} < {reach}");
+            }
+        }
+        st.cfg.bar.magnify = false;
+        assert_eq!(rise(&st), 0.0);
     }
     #[test]
     fn start_and_search_share_an_anchor() {

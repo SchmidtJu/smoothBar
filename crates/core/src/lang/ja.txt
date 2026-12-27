@@ -320,6 +320,7 @@ On the other screens = ほかの画面
 Pill on the main screen = メイン画面のピル
 Without it, the clock shows what is new. Music has an island of its own: Media = オフの場合は時計が新しい情報を表示します。音楽には専用のアイランド「メディア」があります
 Magnify icons = アイコンを拡大する
+Size while pointing = ポイント時のサイズ
 Middle-click to close an app = 中クリックでアプリを閉じる
 Closes all its windows instead of opening a new one = 新しいウィンドウを開く代わりに、すべてのウィンドウを閉じる
 App icon size = アプリアイコンのサイズ

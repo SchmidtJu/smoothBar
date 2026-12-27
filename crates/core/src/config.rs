@@ -243,6 +243,8 @@ pub struct Bar {
     /// App icon size in device-independent pixels.
     pub icon_size: f32,
     pub magnify: bool,
+    /// How large an app icon gets under the pointer, compared to its usual size.
+    pub magnify_percent: u32,
     pub middle_click_closes: bool,
     pub labels: bool,
     pub disk: DiskShows,
@@ -375,6 +377,9 @@ impl Bar {
 impl Bar {
     pub const ICON_SIZE_MIN: f32 = 16.0;
     pub const ICON_SIZE_MAX: f32 = 32.0;
+    pub const MAGNIFY_MIN: u32 = 110;
+    /// Icons are painted with twice the pixels, beyond that they would blur.
+    pub const MAGNIFY_MAX: u32 = 200;
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -502,6 +507,7 @@ impl Default for Bar {
             reserve_space: true,
             icon_size: 26.0,
             magnify: true,
+            magnify_percent: 140,
             middle_click_closes: false,
             labels: true,
             disk: DiskShows::Free,
@@ -613,6 +619,7 @@ impl Config {
         self.bar.repair_folders();
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
+        self.bar.magnify_percent = self.bar.magnify_percent.clamp(Bar::MAGNIFY_MIN, Bar::MAGNIFY_MAX);
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
         }
@@ -708,6 +715,7 @@ mod tests {
         assert!(!old.floating_panels && old.main_only.is_empty() && old.main_pill);
         c.bar.main_pill = false;
         c.bar.floating_panels = true;
+        c.bar.magnify_percent = 165;
         c.bar.main_only = vec![Island::Pill, Island::ScreenTime];
         c.bar.screens.insert(r"\\?\DISPLAY#GSM5B7F#5&1&0&UID4352#{e6f0}".into(), Zones { right: vec![Island::Status], ..Default::default() });
         assert!(!c.bar.order.contains(&Island::ShowDesktop));
@@ -795,6 +803,13 @@ mod tests {
         let copy = p.with_extension("broken.toml");
         assert_eq!(std::fs::read_to_string(&copy).unwrap(), "[look\ntint = 0.5");
         let _ = (std::fs::remove_file(p), std::fs::remove_file(copy));
+    }
+    #[test]
+    fn magnification_keeps_the_old_default_and_its_limits() {
+        let percent = |s: &str| Config::parse(s).bar.magnify_percent;
+        assert_eq!((percent(""), percent("[bar]\nmagnify_percent = 165")), (140, 165));
+        assert_eq!((percent("[bar]\nmagnify_percent = 0"), percent("[bar]\nmagnify_percent = 900")), (110, 200));
+        assert_eq!(percent("[bar]\nmagnify_percent = -5"), 140);
     }
     #[test]
     fn values_are_clamped() {

@@ -587,6 +587,8 @@ impl App {
             }
             Slide::Tint => self.set(|c| c.look.tint = 0.3 + 0.65 * v),
             Slide::IconSize => self.set(|c| c.bar.icon_size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round()),
+            // In steps of five.
+            Slide::Magnify => self.set(|c| c.bar.magnify_percent = Bar::MAGNIFY_MIN + ((Bar::MAGNIFY_MAX - Bar::MAGNIFY_MIN) as f32 * v / 5.0).round() as u32 * 5),
         }
     }
     fn slide_end(&mut self, s: &Slide) {

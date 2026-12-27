@@ -321,6 +321,7 @@ On the other screens = Trên các màn hình khác
 Pill on the main screen = Nút trung tâm trên màn hình chính
 Without it, the clock shows what is new. Music has an island of its own: Media = Nếu tắt, đồng hồ sẽ hiện những gì mới. Nhạc có tiện ích riêng: Phương tiện
 Magnify icons = Phóng to biểu tượng
+Size while pointing = Kích thước khi trỏ vào
 Middle-click to close an app = Nhấp chuột giữa để đóng ứng dụng
 Closes all its windows instead of opening a new one = Đóng tất cả các cửa sổ của nó thay vì mở một cửa sổ mới
 App icon size = Kích thước biểu tượng ứng dụng

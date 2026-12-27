@@ -320,6 +320,7 @@ On the other screens = 在其他螢幕上
 Pill on the main screen = 主螢幕上的膠囊列
 Without it, the clock shows what is new. Music has an island of its own: Media = 關閉後由時鐘顯示新消息。音樂有自己的區塊：媒體
 Magnify icons = 放大圖示
+Size while pointing = 指向時的大小
 Middle-click to close an app = 按滑鼠中鍵關閉應用程式
 Closes all its windows instead of opening a new one = 關閉該應用程式的所有視窗，而不是開啟新視窗
 App icon size = 應用程式圖示大小

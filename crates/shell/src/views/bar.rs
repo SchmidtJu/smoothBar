@@ -516,6 +516,8 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
         let s = ui.spot(a, tr("Start"), 11.0, Act::Toggle(What::Start));
         s.alt = Act::Open(What::Menu(Menu::Power));
         s.pic = Some(START.into());
+        // Among the apps the picture itself answers to the pointer.
+        s.glow = None;
     });
     let tasks = st.tasks_on(ctx.monitor);
     let n = tasks.len().min(ctx.apps);
@@ -528,6 +530,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             let (act, menu) = st.button(&t.id);
             let s = ui.spot(r.center(38.0, 34.0), &format!("{name}{open}"), 11.0, act);
             s.alt = Act::Open(What::Menu(menu));
+            s.glow = None;
             s.tip = Some(name);
             s.drag = Some(t.id.clone());
             s.pic = s.drag.clone();
@@ -557,7 +560,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
         f.add(SLOT, |ui, r| {
             let alert = tasks[n..].iter().any(|t| st.alert(t));
             ui.p.icon(g::MORE, r, 16.0, if alert { c.warn } else { c.dim });
-            ui.spot(r.center(36.0, 32.0), tr("More apps"), 11.0, Act::Toggle(What::Widget(Island::Apps)));
+            ui.spot(r.center(36.0, 32.0), tr("More apps"), 11.0, Act::Toggle(What::Widget(Island::Apps))).glow = None;
         });
     }
     f.gap(5.0);

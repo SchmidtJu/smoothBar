@@ -318,6 +318,7 @@ On the other screens = Na ostatních obrazovkách
 Pill on the main screen = Pilulka na hlavní obrazovce
 Without it, the clock shows what is new. Music has an island of its own: Media = Bez ní ukazuje novinky čas. Hudba má vlastní ostrůvek: Média
 Magnify icons = Zvětšovat ikony při najetí
+Size while pointing = Velikost při najetí
 Middle-click to close an app = Zavřít aplikaci prostředním tlačítkem
 Closes all its windows instead of opening a new one = Zavře všechna její okna místo otevření nového
 App icon size = Velikost ikon aplikací
