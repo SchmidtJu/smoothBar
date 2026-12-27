@@ -94,7 +94,7 @@ login codes and screenshots then take the place of the clock for a few seconds. 
 a timer is in the home panel, a click on the date away.
 
 To keep many apps on the bar without filling it, put them in folders: right-click an app and choose *Put in a folder…*, or drag it onto the
-middle of a folder that is there. A click on the folder opens a column with its apps, which closes when the pointer leaves it. An app that is running also has its own button on the bar.
+middle of a folder that is there. A click on the folder slides a column with its apps out of the bar, and it slides back when the pointer leaves it. An app that is running also has its own button on the bar.
 A right click on the folder renames it or puts its apps back on the bar; a right click on an app inside takes it out.
 
 To keep a notification-area icon on the bar, open quick settings and choose *Pin icons* beside *In the background*.

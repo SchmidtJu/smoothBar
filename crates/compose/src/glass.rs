@@ -381,6 +381,24 @@ impl Glass {
         fade(&self.root, None, 0.0, time, Duration::ZERO)?;
         zoom(&self.root, None, 0.96, time)
     }
+    /// Slide out of `from` to where it belongs. What is in it moves with the anchor.
+    pub fn slide_in(&self, from: Shape, on: Option<Spring>, time: Duration) -> Result<()> {
+        let to = self.target();
+        self.show()?;
+        self.move_to(from, None)?;
+        self.move_to(to, on)?;
+        fade(&self.root, Some(0.0), 1.0, time, Duration::ZERO)
+    }
+    /// Slide back to `to`, and fade only when little is left to be seen.
+    pub fn slide_out(&self, to: Shape, on: Option<Spring>, time: Duration) -> Result<()> {
+        if time.is_zero() || !self.visible() {
+            return self.hide();
+        }
+        self.visible.set(false);
+        self.fade_until.set(Some(Instant::now() + time));
+        self.move_to(to, on)?;
+        fade(&self.root, None, 0.0, time / 4, time * 3 / 4)
+    }
     /// On its way out, but still to be seen.
     pub fn leaving(&self) -> bool {
         self.fade_until.get().is_some()

@@ -8,7 +8,7 @@ use crate::views;
 use crate::win;
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
-use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumbs};
+use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Shape, Thumbs};
 use smooth_core::config::{Edge, Island};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
@@ -403,6 +403,12 @@ impl Overlay {
                 _ => layout::above(st, cx.ctx, p.from, s, 10.0),
             }
         };
+        // A folder put away: nothing but a line at the bar.
+        let tucked = |s: &Surface| {
+            let (r, k) = (s.rect, self.scale);
+            let y = if bottom { r.bottom() + 8.0 } else { r.y - 8.0 };
+            Shape { rect: px(rect(r.x, y, r.w, 0.0), k), radius: s.glass.target().radius }
+        };
         let slots = [(&mut self.pop, floating(&panel, false), edge), (&mut self.sheet, floating(&panel, true), (0.5, 0.5)), (&mut self.menu, menu, (0.0, 0.0)), (&mut self.tip, tip, edge)];
         for (slot, want, anchor) in slots {
             match (slot.as_mut(), want) {
@@ -410,6 +416,14 @@ impl Overlay {
                     let r = rect_of(&p);
                     let jump = matches!(p.what, What::Menu(_)) && s.what != p.what;
                     s.update(&cx, &p.what, r, dirty, if jump { None } else { motion.follow().filter(|_| s.what == p.what).or(motion.panel()) })?;
+                }
+                (None, Some(p)) if matches!(p.what, What::Folder(_)) => {
+                    let r = rect_of(&p);
+                    // Held at the far end, so that the apps come out of the bar with it.
+                    let s = Surface::new(&cx, &self.style, size, &p.what, r, (0.5, 1.0 - edge.1))?;
+                    self.panels.Children()?.InsertAtTop(&s.glass.root)?;
+                    s.glass.slide_in(tucked(&s), motion.panel(), motion.popover())?;
+                    *slot = Some(s);
                 }
                 (None, Some(p)) => {
                     let r = rect_of(&p);
@@ -426,7 +440,11 @@ impl Overlay {
                 }
                 (Some(_), None) => {
                     let s = slot.take().unwrap();
-                    s.glass.pop_out(motion.popover().mul_f32(0.8))?;
+                    if matches!(s.what, What::Folder(_)) {
+                        s.glass.slide_out(tucked(&s), motion.retreat(), motion.tuck())?;
+                    } else {
+                        s.glass.pop_out(motion.popover().mul_f32(0.8))?;
+                    }
                     self.leaving.push((s, None));
                 }
                 (None, None) => {}
