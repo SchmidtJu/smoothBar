@@ -178,6 +178,8 @@ pub struct App {
     pub focus_name: String,
     /// The panel was opened by pointing, so it leaves with the pointer and never takes the keyboard.
     pub soft: bool,
+    /// The pointer has been on the open folder, so the folder closes when it moves on.
+    pub visited: bool,
     /// Whose keyboard it was before a panel took it.
     before: isize,
     active: bool,
@@ -282,6 +284,7 @@ impl App {
             focus: None,
             focus_name: String::new(),
             soft: false,
+            visited: false,
             before: 0,
             passing: None,
             active: false,
@@ -570,6 +573,8 @@ impl App {
             Tick::Unhover => {
                 if self.soft {
                     self.close(false);
+                } else if self.visited && self.shown.menu.is_none() && matches!(self.panel(), Some(What::Folder(_))) {
+                    self.close(true);
                 }
             }
             Tick::Reveal => {
@@ -1496,6 +1501,9 @@ impl App {
             let button = bar.page.out.spots.iter().find(|b| matches!(&b.act, Act::Toggle(w) if w == target));
             Some(button.map_or(bar.rect, |b| b.r.offset(bar.rect.x, bar.rect.y)))
         });
+        // Opened by a click on its button; from a menu or the keyboard the pointer still has to get there.
+        self.visited = matches!(self.hover, Some((w, slot @ Slot::Bar(_), Some(p)))
+            if self.screens.iter().find(|s| s.input == w).and_then(|s| s.spot(slot, p)).is_some_and(|(s, _)| matches!(&s.act, Act::Toggle(t) if t == &what)));
         let fresh = self.panel() != Some(&what);
         let was = std::mem::take(&mut self.soft);
         self.shown.panel = Some(Panel { what: what.clone(), monitor, from: from.unwrap_or(rect(0.0, 0.0, 0.0, 0.0)), floats });

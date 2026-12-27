@@ -277,6 +277,17 @@ impl App {
             Some((Act::App(id), _)) if matches!(hit, Some((_, Slot::Bar(_), _))) => self.st.tasks.iter().find(|t| t.id == *id).filter(|t| !t.windows.is_empty()).map(|t| t.id.clone()),
             _ => None,
         };
+        let on_folder = match self.panel() {
+            Some(f @ What::Folder(_)) => Some(matches!(hit, Some((_, Slot::Pop, _))) || matches!(&spot, Some((Act::Toggle(w), _)) if w == f)),
+            _ => None,
+        };
+        let leaving = on_folder == Some(false) && self.visited && self.shown.menu.is_none();
+        if on_folder == Some(true) {
+            self.visited = true;
+            self.cancel(Tick::Unhover);
+        } else if leaving {
+            self.after(Tick::Unhover, 260);
+        }
         if self.soft {
             let owner = self.shown.panel.as_ref().and_then(|p| match crate::overlay::panel_owner(&p.what)? {
                 Island::Pill => Some(self.st.voice(p.monitor)),
@@ -299,7 +310,7 @@ impl App {
         } else if self.shown.panel.is_none() && matches!(spot, Some((Act::Open(What::Shot), _))) {
             // Long enough for a pointer that only passes by.
             self.after(Tick::Tip, 140);
-        } else if windows.is_some() && self.shown.panel.is_none() || windows.is_none() && spot.is_some_and(|s| s.1.is_some()) {
+        } else if windows.is_some() && (leaving || self.shown.panel.is_none()) || windows.is_none() && spot.is_some_and(|s| s.1.is_some()) {
             self.after(Tick::Tip, rest);
         }
     }
