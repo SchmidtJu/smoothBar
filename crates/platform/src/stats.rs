@@ -1,4 +1,4 @@
-//! Processor, memory, disks, network traffic. Read only while something shows them.
+//! Processor, graphics card, memory, disks, network traffic. Read only while something shows them.
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 use windows::core::*;
@@ -25,6 +25,7 @@ pub struct Disk {
 pub struct Stats {
     /// 0–1.
     pub cpu: f32,
+    pub rtss: crate::rtss::Shown,
     pub mem_used: u64,
     pub mem_total: u64,
     pub disks: Vec<Disk>,
@@ -39,9 +40,18 @@ pub struct Process {
     pub memory: u64,
 }
 
+/// What is only looked at when somebody wants to know.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Wanted {
+    pub disks: bool,
+    pub disk_activity: bool,
+    pub rtss: bool,
+}
+
 #[derive(Default)]
 pub struct Sampler {
     cpu: (u64, u64),
+    rtss: crate::rtss::Rtss,
     net: Option<(u64, u64, Instant)>,
     /// Idle time and clock of each drive, by its number.
     drives: HashMap<u32, (i64, i64)>,
@@ -64,7 +74,7 @@ fn cpu_times() -> (u64, u64) {
 }
 
 impl Sampler {
-    pub fn sample(&mut self, disks: bool, disk_activity: bool) -> Stats {
+    pub fn sample(&mut self, want: Wanted) -> Stats {
         let (idle, total) = cpu_times();
         let (di, dt) = (idle.saturating_sub(self.cpu.0), total.saturating_sub(self.cpu.1));
         let first = self.cpu.1 == 0;
@@ -81,13 +91,21 @@ impl Sampler {
             (down, up) = (rx.saturating_sub(r0) as f64 / s, tx.saturating_sub(t0) as f64 / s);
         }
         self.net = Some((rx, tx, now));
-        let mut list = if disks { self::disks() } else { vec![] };
-        if disk_activity && !list.is_empty() {
+        let mut list = if want.disks { disks() } else { vec![] };
+        if want.disk_activity && !list.is_empty() {
             self.activity(&mut list);
         } else {
             self.drives.clear();
         }
-        Stats { cpu: if first || dt == 0 { 0.0 } else { 1.0 - di as f32 / dt as f32 }, mem_used: m.ullTotalPhys - m.ullAvailPhys, mem_total: m.ullTotalPhys, disks: list, down, up }
+        Stats {
+            cpu: if first || dt == 0 { 0.0 } else { 1.0 - di as f32 / dt as f32 },
+            rtss: if want.rtss { self.rtss.sample() } else { Default::default() },
+            mem_used: m.ullTotalPhys - m.ullAvailPhys,
+            mem_total: m.ullTotalPhys,
+            disks: list,
+            down,
+            up,
+        }
     }
 
     /// Partitions of one drive share its activity, as in Task Manager.
@@ -261,7 +279,7 @@ mod tests {
     fn sample_skips_disks_and_clears_drive_history_when_unused() {
         let mut s = Sampler::default();
         s.drives.insert(0, (10, 20));
-        let out = s.sample(false, false);
+        let out = s.sample(Wanted::default());
         assert!(out.disks.is_empty());
         assert!(s.drives.is_empty());
     }

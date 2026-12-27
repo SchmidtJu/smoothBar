@@ -253,6 +253,7 @@ Pill = 胶囊
 Media = 媒体
 Memory = 内存
 Processor = 处理器
+Graphics card = 显卡
 Disks = 磁盘
 Screen time = 屏幕使用时间
 Wallpaper = 壁纸

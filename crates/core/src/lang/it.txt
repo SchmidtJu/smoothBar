@@ -250,6 +250,7 @@ Pill = Pillola
 Media = Multimedia
 Memory = Memoria
 Processor = Processore
+Graphics card = Scheda grafica
 Disks = Dischi
 Screen time = Tempo di utilizzo
 Wallpaper = Sfondo

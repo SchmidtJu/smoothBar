@@ -254,6 +254,7 @@ Pill = Nút trung tâm
 Media = Phương tiện
 Memory = Bộ nhớ
 Processor = Bộ xử lý
+Graphics card = Card đồ họa
 Disks = Ổ đĩa
 Screen time = Thời gian sử dụng màn hình
 Wallpaper = Hình nền

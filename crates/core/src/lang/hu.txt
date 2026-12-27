@@ -251,6 +251,7 @@ Pill = Pirula
 Media = Média
 Memory = Memória
 Processor = Processzor
+Graphics card = Videokártya
 Disks = Lemezek
 Screen time = Képernyőidő
 Wallpaper = Háttérkép

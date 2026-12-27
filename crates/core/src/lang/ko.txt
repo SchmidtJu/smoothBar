@@ -252,6 +252,7 @@ Pill = 캡슐
 Media = 미디어
 Memory = 메모리
 Processor = 프로세서
+Graphics card = 그래픽 카드
 Disks = 디스크
 Screen time = 화면 사용 시간
 Wallpaper = 배경 화면

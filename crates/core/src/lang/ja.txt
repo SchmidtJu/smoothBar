@@ -253,6 +253,7 @@ Pill = ピル
 Media = メディア
 Memory = メモリ
 Processor = CPU
+Graphics card = グラフィックカード
 Disks = ディスク
 Screen time = 使用時間
 Wallpaper = 壁紙

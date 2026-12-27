@@ -251,6 +251,7 @@ Pill = Pilulka
 Media = Média
 Memory = Paměť
 Processor = Procesor
+Graphics card = Grafická karta
 Disks = Disky
 Screen time = Čas u obrazovky
 Wallpaper = Tapeta

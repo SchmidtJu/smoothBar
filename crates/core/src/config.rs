@@ -100,6 +100,7 @@ pub enum Island {
     Media,
     Memory,
     Cpu,
+    Gpu,
     Disk,
     Network,
     Ai,
@@ -118,6 +119,7 @@ impl Island {
         Island::Media,
         Island::Memory,
         Island::Cpu,
+        Island::Gpu,
         Island::Disk,
         Island::Network,
         Island::Ai,
@@ -830,6 +832,13 @@ mod tests {
         let copy = p.with_extension("broken.toml");
         assert_eq!(std::fs::read_to_string(&copy).unwrap(), "[look\ntint = 0.5");
         let _ = (std::fs::remove_file(p), std::fs::remove_file(copy));
+    }
+    #[test]
+    fn the_graphics_card_waits_to_be_asked_for() {
+        assert!(!Config::default().bar.order.contains(&Island::Gpu));
+        let mut c = Config::default();
+        c.bar.order.push(Island::Gpu);
+        assert_eq!(Config::parse(&toml::to_string(&c).unwrap()).bar.order, c.bar.order);
     }
     #[test]
     fn magnification_keeps_the_old_default_and_its_limits() {

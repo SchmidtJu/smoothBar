@@ -15,7 +15,7 @@ written in Rust, drawn by the compositor that Windows itself uses. No browser en
 
 ## What it does
 
-**The bar** has one island per thing: apps, date and weather, memory, processor, disks, network, AI plan limits, GitHub
+**The bar** has one island per thing: apps, date and weather, memory, processor, graphics card, disks, network, AI plan limits, GitHub
 activity, screen time, wallpaper, what is playing with a button to pause it. Drag islands and apps to reorder them, or an island to either end of the screen, where
 it stays. Icons grow under the pointer, windows show live previews that can be dragged to where the window should go, a
 program that wants you turns amber. The bar appears on every screen, at the bottom or at the top. Each screen keeps its
@@ -105,6 +105,10 @@ a timer is in the home panel, a click on the date away.
 To keep many apps on the bar without filling it, put them in folders: right-click an app and choose *Put in a folder…*, or drag it onto the
 middle of a folder that is there. A click on the folder slides a column with its apps out of the bar, and it slides back when the pointer leaves it. Drag the apps in it to put them in order. An app that is running also has its own button on the bar.
 A right click on the folder renames it or puts its apps back on the bar; a right click on an app inside takes it out.
+
+Turn on *Settings → Bar → Islands → Graphics card* to see its load and temperature. Smooth reads along with RivaTuner Statistics Server: it has to run, and its
+overlay has to show *GPU1 usage* in % and *GPU1 temperature* in °C, best with a layer for each. With *CPU temperature* in °C on it, the processor island shows that too.
+While the overlay editor is open, RivaTuner tells nobody anything new, and these values are gone.
 
 Turn on *Settings → Bar → Islands → Show desktop* for a button in the corner that works like <kbd>Win</kbd>+<kbd>D</kbd>.
 Click it to show the desktop and click again to bring your windows back. Drag it along the bar to move it.

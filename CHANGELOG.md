@@ -13,6 +13,8 @@ those who use Smooth: what they will notice, in plain words.
 - You choose how large an app icon gets under the pointer, up to twice its size: Settings → Bar → Apps → "Size while pointing".
 - You choose how high the islands are, how far the apps stand apart, and how large the icons and texts on the other islands are:
   Settings → Bar → Islands and Apps.
+- An island for the graphics card shows its load and temperature: Settings → Bar → Islands → Graphics card. The processor island shows
+  the temperature as well. These values come from RivaTuner Statistics Server, while it runs with an overlay that has them.
 
 ### Better
 

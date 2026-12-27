@@ -495,7 +495,7 @@ impl App {
             Some(What::Widget(i)) => Some(*i),
             _ => None,
         };
-        let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network);
+        let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Gpu | Island::Disk | Island::Network);
         let on = |s: &Overlay| s.side == Side::Here && self.st.cfg.bar.order.iter().any(|i| measured(i) && self.st.shows(*i, s.m.id));
         let stats = widget.is_some_and(|i| measured(&i)) || self.visible && !self.game && self.screens.iter().any(on);
         if stats && !self.waiting(Tick::Stats) {
@@ -567,10 +567,13 @@ impl App {
                     _ => None,
                 };
                 let bar = self.visible && !self.game && self.screens.iter().any(|s| s.side == Side::Here);
-                let disk_bar = bar && self.st.cfg.bar.order.contains(&Island::Disk);
+                let wants = |i: Island| widget == Some(i) || bar && self.st.cfg.bar.order.contains(&i);
                 let ask = StatsAsk {
-                    disks: widget == Some(Island::Disk) || disk_bar,
-                    disk_activity: widget == Some(Island::Disk) || disk_bar && self.st.cfg.bar.disk == DiskShows::Activity,
+                    want: os::stats::Wanted {
+                        disks: wants(Island::Disk),
+                        disk_activity: widget == Some(Island::Disk) || wants(Island::Disk) && self.st.cfg.bar.disk == DiskShows::Activity,
+                        rtss: wants(Island::Cpu) || wants(Island::Gpu),
+                    },
                     top: match widget {
                         Some(Island::Memory) => Some(true),
                         Some(Island::Cpu) => Some(false),
@@ -1015,6 +1018,10 @@ impl App {
                 st.traffic.push_back((s.down as f32, s.up as f32));
                 while st.cpu.len() > 60 {
                     st.cpu.pop_front();
+                }
+                st.gpu.extend(s.rtss.gpu);
+                while st.gpu.len() > 60 {
+                    st.gpu.pop_front();
                 }
                 while st.traffic.len() > 60 {
                     st.traffic.pop_front();
@@ -1752,7 +1759,7 @@ impl App {
                 self.st.screen_day = 0;
                 self.screen_time();
             }
-            What::Widget(Island::Memory | Island::Cpu | Island::Disk | Island::Network) => {
+            What::Widget(Island::Memory | Island::Cpu | Island::Gpu | Island::Disk | Island::Network) => {
                 self.st.top.clear();
                 self.later(Tick::Stats, 0);
             }

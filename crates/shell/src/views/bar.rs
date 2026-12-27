@@ -11,6 +11,7 @@ use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, span, tr, weekday_short};
 use smooth_core::{rect, Rect};
 use smooth_platform::media::{Cmd, Track};
+use std::collections::VecDeque;
 
 /// How high what is on an island and on the pill is laid out. Then it is zoomed, and gets a margin
 /// that makes the island as high as it should be.
@@ -144,7 +145,8 @@ fn detail(st: &State, i: Island) -> String {
     let s = &st.stats;
     match i {
         Island::Memory if s.mem_total > 0 => format!("{}, {}", percent(s.mem_used as f32 / s.mem_total as f32), bytes(s.mem_used)),
-        Island::Cpu => percent(s.cpu),
+        Island::Cpu => load_words(st, Some(s.cpu), s.rtss.cpu_temp),
+        Island::Gpu => load_words(st, s.rtss.gpu, s.rtss.gpu_temp),
         Island::Disk => s.disks.first().map_or(String::new(), |d| match st.cfg.bar.disk {
             DiskShows::Free => format!("{}: {}", d.letter, tr("{} free").replace("{}", &bytes(d.free))),
             DiskShows::Activity => format!("{}: {}", d.letter, tr("{} active").replace("{}", &percent(d.busy))),
@@ -187,6 +189,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         }),
         Island::Memory => w("Memory"),
         Island::Cpu => w("Processor"),
+        Island::Gpu => w("Graphics card"),
         Island::Disk => w("Disks"),
         Island::Network => w("Network"),
         Island::Ai => w("AI limits"),
@@ -246,6 +249,39 @@ fn gauge(f: &mut Flow, v: f32, glyph: char) {
         ui.p.ring(r.cx(), r.cy(), 11.0, 2.4, v, load_color(&c, v), c.track);
         ui.p.icon(glyph, r, 10.0, c.dim);
     });
+}
+
+/// How hard something works, and how warm that makes it where that is known.
+fn load(f: &mut Flow, st: &State, glyph: char, past: &VecDeque<f32>, v: Option<f32>, celsius: Option<f32>) {
+    let c = f.c;
+    f.icon(glyph, 15.0, c.dim);
+    f.gap(7.0);
+    f.sized(&load_text(v), "88%", 13.0, 600, c.text);
+    f.gap(8.0);
+    f.add(52.0, |ui, r| ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &last(past, 30), 1.6, load_color(&c, v.unwrap_or(0.0)), true));
+    if let Some(t) = celsius {
+        f.gap(8.0);
+        f.sized(&degrees(st, t), &degrees(st, 88.0), 12.5, 400, heat_color(&c, t));
+    }
+}
+/// Nobody may be there to tell it.
+pub fn load_text(v: Option<f32>) -> String {
+    v.map_or("–".into(), percent)
+}
+fn load_words(st: &State, v: Option<f32>, celsius: Option<f32>) -> String {
+    load_text(v) + &celsius.map_or(String::new(), |t| format!(", {}", degrees(st, t)))
+}
+/// The last `n` values, with nothing before the first.
+pub fn last(past: &VecDeque<f32>, n: usize) -> Vec<f32> {
+    std::iter::repeat_n(0.0, n.saturating_sub(past.len())).chain(past.iter().copied().skip(past.len().saturating_sub(n))).collect()
+}
+/// Quiet until it gets as hot as a load is high.
+pub fn heat_color(c: &Palette, celsius: f32) -> Color {
+    if celsius > 80.0 {
+        load_color(c, celsius / 100.0)
+    } else {
+        c.dim
+    }
 }
 
 pub fn sky_glyph(s: Sky, day: bool) -> &'static str {
@@ -436,20 +472,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.gap(6.0);
             f.sized(&bytes(s.mem_used), &bytes(s.mem_total), 12.5, 400, c.dim);
         }
-        Island::Cpu => {
-            let v = st.stats.cpu;
-            f.icon(g::CPU, 15.0, c.dim);
-            f.gap(7.0);
-            f.sized(&percent(v), "88%", 13.0, 600, c.text);
-            f.gap(8.0);
-            f.add(52.0, |ui, r| {
-                let mut h: Vec<f32> = st.cpu.iter().copied().collect();
-                while h.len() < 30 {
-                    h.insert(0, 0.0);
-                }
-                ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - 30..], 1.6, load_color(&c, v), true);
-            });
-        }
+        Island::Cpu => load(f, st, g::CPU, &st.cpu, Some(st.stats.cpu), st.stats.rtss.cpu_temp),
+        Island::Gpu => load(f, st, g::GPU, &st.gpu, st.stats.rtss.gpu, st.stats.rtss.gpu_temp),
         Island::Disk => {
             let d = st.stats.disks.first().cloned().unwrap_or_default();
             match st.cfg.bar.disk {
@@ -879,6 +903,12 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_curve_ends_with_the_latest_value() {
+        let past: std::collections::VecDeque<f32> = [0.1, 0.2, 0.3].into();
+        assert_eq!(super::last(&past, 2), [0.2, 0.3]);
+        assert_eq!(super::last(&past, 5), [0.0, 0.0, 0.1, 0.2, 0.3]);
+    }
     #[test]
     fn codes_are_split_in_half() {
         assert_eq!(super::spaced("482913"), "482 913");

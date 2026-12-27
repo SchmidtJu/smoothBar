@@ -253,6 +253,7 @@ Pill = Píldora
 Media = Multimedia
 Memory = Memoria
 Processor = Procesador
+Graphics card = Tarjeta gráfica
 Disks = Discos
 Screen time = Tiempo de pantalla
 Wallpaper = Fondo de pantalla

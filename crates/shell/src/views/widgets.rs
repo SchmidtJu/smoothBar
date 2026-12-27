@@ -2,6 +2,7 @@
 use super::bar::*;
 use crate::state::*;
 use crate::ui::*;
+use smooth_core::color::Color;
 use smooth_core::config::{Count, Island, Seat};
 use smooth_core::date::{Date, DAY};
 use smooth_core::i18n::{capital, plural, span, tr, weekday, weekday_short};
@@ -9,6 +10,7 @@ use smooth_core::usage::{seats, Plan, Window};
 use smooth_core::{rect, Rect};
 use smooth_platform::media::{Button, Cmd, Player};
 use smooth_platform::wins::Win;
+use std::collections::VecDeque;
 
 const PAD: f32 = 18.0;
 const TOP: usize = 6;
@@ -28,6 +30,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
         }
         What::Widget(i) => match i {
             Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
+            Island::Gpu => (340.0, PAD * 2.0 + 30.0 + 80.0),
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) - 10.0 }).min(max).min(620.0)),
@@ -47,10 +50,13 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
 }
 
 fn title(ui: &mut Ui, a: &mut Rect, s: &str, right: &str) {
+    title_in(ui, a, s, right, ui.c.dim);
+}
+fn title_in(ui: &mut Ui, a: &mut Rect, s: &str, right: &str, color: Color) {
     let mut h = a.cut_top(24.0);
     a.cut_top(6.0);
     let w = ui.p.measure(right, 12.5, 400) + 4.0;
-    ui.right(right, h.cut_right(w), 12.5, 400, ui.c.dim);
+    ui.right(right, h.cut_right(w), 12.5, 400, color);
     ui.text(s, h, 15.0, 600, ui.c.text);
 }
 
@@ -80,19 +86,10 @@ pub fn draw(ui: &mut Ui, w: &What) {
             top(ui, a, true);
         }
         Island::Cpu => {
-            title(ui, &mut a, tr("Processor"), "");
-            let mut r = a.cut_top(80.0);
-            a.cut_top(12.0);
-            ui.card(r);
-            r = r.inset(14.0, 12.0);
-            ui.text(&percent(st.stats.cpu), r.cut_left(86.0), 26.0, 600, c.text);
-            let mut h: Vec<f32> = st.cpu.iter().copied().collect();
-            while h.len() < 60 {
-                h.insert(0, 0.0);
-            }
-            ui.p.chart(r, &h, 2.0, load_color(&c, st.stats.cpu), true);
+            curve(ui, &mut a, tr("Processor"), &st.cpu, Some(st.stats.cpu), st.stats.rtss.cpu_temp);
             top(ui, a, false);
         }
+        Island::Gpu => curve(ui, &mut a, tr("Graphics card"), &st.gpu, st.stats.rtss.gpu, st.stats.rtss.gpu_temp),
         Island::Network => {
             title(ui, &mut a, tr("Network"), if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name });
             let r = a.cut_top(138.0);
@@ -163,6 +160,19 @@ pub fn draw(ui: &mut Ui, w: &What) {
         }
         _ => {}
     }
+}
+
+/// A load and how it came about.
+fn curve(ui: &mut Ui, a: &mut Rect, name: &str, past: &VecDeque<f32>, v: Option<f32>, celsius: Option<f32>) {
+    let (st, c) = (ui.st, ui.c);
+    let heat = celsius.map_or(String::new(), |t| degrees(st, t));
+    title_in(ui, a, name, &heat, heat_color(&c, celsius.unwrap_or_default()));
+    let mut r = a.cut_top(80.0);
+    a.cut_top(12.0);
+    ui.card(r);
+    r = r.inset(14.0, 12.0);
+    ui.text(&load_text(v), r.cut_left(86.0), 26.0, 600, c.text);
+    ui.p.chart(r, &last(past, 60), 2.0, load_color(&c, v.unwrap_or(0.0)), true);
 }
 
 fn big(ui: &mut Ui, a: &mut Rect, v: f32, what: &str) {

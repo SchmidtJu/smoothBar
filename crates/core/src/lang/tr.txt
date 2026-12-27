@@ -253,6 +253,7 @@ Pill = Kapsül
 Media = Medya
 Memory = Bellek
 Processor = İşlemci
+Graphics card = Ekran kartı
 Disks = Diskler
 Screen time = Ekran süresi
 Wallpaper = Duvar kâğıdı

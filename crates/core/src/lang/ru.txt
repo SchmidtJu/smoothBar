@@ -250,6 +250,7 @@ Pill = Капсула
 Media = Медиа
 Memory = Память
 Processor = Процессор
+Graphics card = Видеокарта
 Disks = Диски
 Screen time = Экранное время
 Wallpaper = Обои
