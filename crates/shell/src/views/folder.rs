@@ -29,12 +29,13 @@ pub fn body(ui: &mut Ui, id: &str) {
         let s = ui.spot(r, &format!("{name}{open}"), 13.0, Act::App(app.clone()));
         s.alt = Act::Open(What::Menu(Menu::App(app.clone())));
         s.tip = Some(name);
-        // Out of sight there is no need to load anything.
-        if ui.p.sees(r) {
-            draw_sprite(ui.p, &c, &ui.face(app), r.center(ICON, ICON));
-        }
+        s.drag = Some(app.clone());
+        s.pic = s.drag.clone();
+        let draw = ui.face(app);
+        ui.out.sprites.push(Sprite { key: app.clone(), r: r.center(ICON, ICON), draw, magnify: false });
         if let Some(t) = task {
-            ui.p.fill(rect(r.cx() - 3.0, r.bottom() - 4.0, 6.0, 3.0), 1.5, if st.alert(t) { c.warn } else { c.accent });
+            let col = if st.alert(t) { c.warn } else { c.accent };
+            ui.out.sprites.push(Sprite { key: format!("dot:{app}"), r: rect(r.cx() - 3.0, r.bottom() - 4.0, 6.0, 3.0), draw: Drawn::Dot(col), magnify: false });
         }
     }
 }

@@ -39,6 +39,8 @@ pub enum Grab {
     Text(Field, Slot),
     /// An app being moved along the bar, its screen, and the folder it is over.
     App(String, isize, Option<String>),
+    /// An app being moved within its open folder, and its screen.
+    Filed(String, isize),
     Island(Island),
     /// A window hanging on the pointer by its picture.
     Window,
@@ -141,6 +143,15 @@ impl App {
                         self.grab = Grab::App(key, h, None);
                         self.drag_app(n, x);
                     }
+                    (Slot::Pop, Some(key)) if far > APP_DRAG => {
+                        let place = *place;
+                        self.hide_tip();
+                        self.feel(n, Slot::Pop, place, None);
+                        // The light stays behind otherwise. `self.hover` is kept: letting go elsewhere must count as leaving.
+                        let _ = self.screens[n].with(&self.st, self.motion, Slot::Pop, |cx, s| s.page.hover(cx, None));
+                        self.grab = Grab::Filed(key, h);
+                        self.drag_filed(n, y);
+                    }
                     (Slot::Bar(i), None) if far > ISLAND_DRAG && *i != Island::Pill && self.shown.panel.is_none() => {
                         let i = *i;
                         let place = *place;
@@ -175,6 +186,7 @@ impl App {
                 self.place_caret(n, slot, f, x, true);
             }
             Grab::App(..) => self.drag_app(n, x),
+            Grab::Filed(..) => self.drag_filed(n, y),
             Grab::Island(i) => {
                 let i = *i;
                 self.drag_island(n, i, x);
@@ -493,6 +505,7 @@ impl App {
             }
             Grab::Slide(s, ..) => self.slide_end(&s),
             Grab::App(id, _, into) => self.drop_app(n, &id, into),
+            Grab::Filed(..) => self.drop_filed(n),
             Grab::Island(..) => {
                 self.shown.held = None;
                 self.dirty |= topic::VIEW;
@@ -519,6 +532,11 @@ impl App {
             Grab::App(id, win, into) => {
                 if let Some(n) = self.index(win) {
                     self.drop_app(n, &id, into);
+                }
+            }
+            Grab::Filed(_, win) => {
+                if let Some(n) = self.index(win) {
+                    self.drop_filed(n);
                 }
             }
             Grab::Island(..) => {
@@ -626,6 +644,30 @@ impl App {
             self.poke(&f, Poke::Up);
             self.pins(|b| drop(b.file_app(id, Some(&f), "")));
         }
+    }
+    fn drag_filed(&mut self, n: usize, y: f32) {
+        let (Grab::Filed(id, _), Some(What::Folder(folder))) = (&self.grab, self.panel()) else { return };
+        let (id, folder, scale) = (id.clone(), folder.clone(), self.screens[n].scale);
+        let _ = self.screens[n].with(&self.st, self.motion, Slot::Pop, |_, s| {
+            s.page.held = Some(id.clone());
+            s.page.carry_in_list(&id, y - s.rect.y, scale)
+        });
+        let Some(s) = self.screens[n].surface(Slot::Pop) else { return };
+        let centres: Vec<f32> = s.page.order().into_iter().filter(|p| matches!(p, Place::Body(_))).filter_map(|p| Some(s.page.place(p)?.cy() + s.rect.y)).collect();
+        // The places are all alike, so only the settings need to know who is where.
+        let Some(from) = self.st.cfg.bar.folders.get(&folder).and_then(|f| f.apps.iter().position(|a| *a == id)) else { return };
+        let to = drop_index(&centres, from, y);
+        if to != from {
+            self.set(|c| {
+                if let Some(f) = c.bar.folders.get_mut(&folder) {
+                    move_item(&mut f.apps, from, to);
+                }
+            });
+        }
+    }
+    fn drop_filed(&mut self, n: usize) {
+        let _ = self.screens[n].with(&self.st, self.motion, Slot::Pop, |_, s| s.page.held = None);
+        self.dirty |= topic::APPS;
     }
     fn drag_island(&mut self, n: usize, i: Island, x: f32) {
         self.shown.held = Some((i, x));

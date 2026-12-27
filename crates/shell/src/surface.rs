@@ -322,11 +322,14 @@ impl Page {
         })?;
         self.out = out;
         self.parts(cx)?;
-        self.sprites(cx)?;
         match self.out.body {
             Some((area, total)) => {
                 if swap || self.body.as_ref().is_none_or(|b| b.area != area || b.total != total) {
                     let was = self.body.take();
+                    if was.as_ref().is_some_and(|b| !b.out.sprites.is_empty()) {
+                        // They go with the list they are in.
+                        self.sprites.clear();
+                    }
                     let mut b = Body::new(cx, &self.root, area, total)?;
                     if swap {
                         b.scroll = 0.0;
@@ -355,6 +358,7 @@ impl Page {
                 }
             }
         }
+        self.sprites(cx)?;
         if swap {
             // Places have new numbers: no frame may stay on the place it had.
             self.hover(cx, None)?;
@@ -446,8 +450,12 @@ impl Page {
     /// Match the sprites on screen with the ones the view declared: move, change, add, remove.
     fn sprites(&mut self, cx: &Cx) -> Result<()> {
         let k = cx.scale;
-        let kids = self.above.Children()?;
-        let list = std::mem::take(&mut self.out.sprites);
+        // Those of a list scroll with it and are cut off where it ends.
+        let (host, list) = match self.body.as_ref().filter(|b| !b.out.sprites.is_empty()) {
+            Some(b) => (b.scroller.clone(), b.out.sprites.clone()),
+            None => (self.above.clone(), self.out.sprites.clone()),
+        };
+        let kids = host.Children()?;
         let first = self.sprites.is_empty();
         let mut old = std::mem::take(&mut self.sprites);
         for s in &list {
@@ -523,15 +531,22 @@ impl Page {
                 _ => continue,
             };
             fade(&v, None, 0.0, out, Duration::ZERO)?;
-            self.gone.push((self.above.clone(), v, Instant::now() + out));
+            self.gone.push((host.clone(), v, Instant::now() + out));
         }
-        self.out.sprites = list;
         Ok(())
     }
     /// Put a held sprite under the pointer.
     pub fn carry(&self, key: &str, x: f32, k: f32) -> Result<()> {
         if let Some((l, s)) = self.sprites.get(key).and_then(|l| Some((l.pic.as_ref()?, &l.sprite))) {
             glide(&l.0, ((x - s.r.w / 2.0) * k).round(), (s.r.y * k).round(), None)?;
+        }
+        Ok(())
+    }
+    /// The same along a list, no further than its ends. `y` is where the pointer is on the page.
+    pub fn carry_in_list(&self, key: &str, y: f32, k: f32) -> Result<()> {
+        if let (Some(b), Some((l, s))) = (&self.body, self.sprites.get(key).and_then(|l| Some((l.pic.as_ref()?, &l.sprite)))) {
+            let y = (y - b.area.y + b.scroll - s.r.h / 2.0).clamp(0.0, (b.total - s.r.h).max(0.0));
+            glide(&l.0, (s.r.x * k).round(), (y * k).round(), None)?;
         }
         Ok(())
     }
