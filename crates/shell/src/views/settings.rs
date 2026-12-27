@@ -131,9 +131,9 @@ impl List<'_, '_, '_> {
         let color = self.ui.c.text;
         self.ui.right(value, rect(q.right() - 58.0, q.y, 58.0, q.h), 12.5, 400, color);
     }
-    /// The same for a size in units of the interface.
-    fn size(&mut self, title: &str, now: f32, (min, max): (f32, f32), slide: Slide) {
-        self.slide(title, (now - min) / (max - min), &format!("{} px", now as u32), slide);
+    /// The same for a size, compared to the one Smooth comes with.
+    fn size(&mut self, title: &str, (now, usual): (f32, f32), (min, max): (f32, f32), slide: Slide) {
+        self.slide(title, (now - min) / (max - min), &percent((now / usual * 100.0).round() as u32), slide);
     }
     fn pick(&mut self, title: &str, sub: &str, items: &[Pick]) {
         self.choose(title, sub, &items.iter().map(|(l, on, f)| (l.to_string(), *on, Act::Set(f.clone()))).collect::<Vec<_>>());
@@ -251,6 +251,7 @@ fn rows(l: &mut List, p: Page) {
             }
         }
         Page::Bar => {
+            let usual = Bar::default();
             l.section(tr("Position"));
             l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
             l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
@@ -277,7 +278,7 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Pill on the main screen"), tr("Without it, the clock shows what is new. Music has an island of its own: Media"), cfg.bar.main_pill, |c| c.bar.main_pill ^= true);
             let n = cfg.bar.content_percent;
             l.slide(tr("Icon size of the other islands"), (n - Bar::CONTENT_MIN) as f32 / (Bar::CONTENT_MAX - Bar::CONTENT_MIN) as f32, &percent(n), Slide::Content);
-            l.size(tr("Height of the other islands"), cfg.bar.island_height, (Bar::HEIGHT_MIN, Bar::HEIGHT_MAX), Slide::IslandHeight);
+            l.size(tr("Height of the other islands"), (cfg.bar.island_height, usual.island_height), (Bar::HEIGHT_MIN, Bar::HEIGHT_MAX), Slide::IslandHeight);
             l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
             for i in Island::ALL.iter().copied().filter(|i| !i.fixed() && *i != Island::Tray) {
                 let on = cfg.bar.order.contains(&i);
@@ -299,9 +300,9 @@ fn rows(l: &mut List, p: Page) {
             }
             l.section(tr("Apps"));
             l.toggle(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);
-            l.size(tr("App icon size"), cfg.bar.icon_size, (Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX), Slide::IconSize);
-            l.size(tr("Space between apps"), cfg.bar.app_gap, (Bar::APP_GAP_MIN, Bar::APP_GAP_MAX), Slide::AppGap);
-            l.size(tr("Height of the app island"), cfg.bar.apps_height, (Bar::HEIGHT_MIN, Bar::HEIGHT_MAX), Slide::AppsHeight);
+            l.size(tr("App icon size"), (cfg.bar.icon_size, usual.icon_size), (Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX), Slide::IconSize);
+            l.size(tr("Space between apps"), (cfg.bar.app_gap, usual.app_gap), (Bar::APP_GAP_MIN, Bar::APP_GAP_MAX), Slide::AppGap);
+            l.size(tr("Height of the app island"), (cfg.bar.apps_height, usual.apps_height), (Bar::HEIGHT_MIN, Bar::HEIGHT_MAX), Slide::AppsHeight);
             l.toggle(tr("Magnify icons"), "", cfg.bar.magnify, |c| c.bar.magnify ^= true);
             if cfg.bar.magnify {
                 let n = cfg.bar.magnify_percent;
