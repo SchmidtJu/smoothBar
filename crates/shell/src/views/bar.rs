@@ -252,16 +252,15 @@ fn gauge(f: &mut Flow, v: f32, glyph: char) {
 }
 
 /// How hard something works, and how warm that makes it where that is known.
-fn load(f: &mut Flow, st: &State, glyph: char, past: &VecDeque<f32>, v: Option<f32>, celsius: Option<f32>) {
+fn load(f: &mut Flow, st: &State, past: &VecDeque<f32>, v: Option<f32>, celsius: Option<f32>) {
     let c = f.c;
-    f.icon(glyph, 15.0, c.dim);
     f.gap(7.0);
     f.sized(&load_text(v), "88%", 13.0, 600, c.text);
     f.gap(8.0);
     f.add(52.0, |ui, r| ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &last(past, 30), 1.6, load_color(&c, v.unwrap_or(0.0)), true));
     if let Some(t) = celsius {
         f.gap(8.0);
-        f.sized(&degrees(st, t), &degrees(st, 88.0), 12.5, 400, heat_color(&c, t));
+        f.sized(&degrees(st, t), &degrees(st, 88.0), 13.0, 600, load_color(&c, t / 100.0));
     }
 }
 /// Nobody may be there to tell it.
@@ -274,14 +273,6 @@ fn load_words(st: &State, v: Option<f32>, celsius: Option<f32>) -> String {
 /// The last `n` values, with nothing before the first.
 pub fn last(past: &VecDeque<f32>, n: usize) -> Vec<f32> {
     std::iter::repeat_n(0.0, n.saturating_sub(past.len())).chain(past.iter().copied().skip(past.len().saturating_sub(n))).collect()
-}
-/// Quiet until it gets as hot as a load is high.
-pub fn heat_color(c: &Palette, celsius: f32) -> Color {
-    if celsius > 80.0 {
-        load_color(c, celsius / 100.0)
-    } else {
-        c.dim
-    }
 }
 
 pub fn sky_glyph(s: Sky, day: bool) -> &'static str {
@@ -472,8 +463,14 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.gap(6.0);
             f.sized(&bytes(s.mem_used), &bytes(s.mem_total), 12.5, 400, c.dim);
         }
-        Island::Cpu => load(f, st, g::CPU, &st.cpu, Some(st.stats.cpu), st.stats.rtss.cpu_temp),
-        Island::Gpu => load(f, st, g::GPU, &st.gpu, st.stats.rtss.gpu, st.stats.rtss.gpu_temp),
+        Island::Cpu => {
+            f.icon(g::CPU, 15.0, c.dim);
+            load(f, st, &st.cpu, Some(st.stats.cpu), st.stats.rtss.cpu_temp);
+        }
+        Island::Gpu => {
+            f.add(17.0, |ui, r| ui.p.svg(include_str!("../../res/gpu.svg"), r, 18.0, c.dim));
+            load(f, st, &st.gpu, st.stats.rtss.gpu, st.stats.rtss.gpu_temp);
+        }
         Island::Disk => {
             let d = st.stats.disks.first().cloned().unwrap_or_default();
             match st.cfg.bar.disk {

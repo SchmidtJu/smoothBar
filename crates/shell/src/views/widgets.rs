@@ -166,7 +166,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
 fn curve(ui: &mut Ui, a: &mut Rect, name: &str, past: &VecDeque<f32>, v: Option<f32>, celsius: Option<f32>) {
     let (st, c) = (ui.st, ui.c);
     let heat = celsius.map_or(String::new(), |t| degrees(st, t));
-    title_in(ui, a, name, &heat, heat_color(&c, celsius.unwrap_or_default()));
+    title_in(ui, a, name, &heat, load_color(&c, celsius.unwrap_or_default() / 100.0));
     let mut r = a.cut_top(80.0);
     a.cut_top(12.0);
     ui.card(r);

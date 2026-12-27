@@ -11,6 +11,7 @@ use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::DirectWrite::*;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
+use windows::Win32::UI::Shell::SHCreateMemStream;
 use windows_numerics::{Matrix3x2, Vector2};
 
 const ICONS: &str = "Segoe Fluent Icons";
@@ -389,6 +390,29 @@ impl<'a> Painter<'a> {
             let grow = a.inset(-size, -size);
             self.dc.DrawText(glyph.encode_utf16(&mut buf), &f, &r(grow), &b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
         }
+    }
+    /// A square drawing of our own, centred in `a`, with `col` for its `currentColor`.
+    pub fn svg(&self, svg: &str, a: Rect, size: f32, col: Color) {
+        if !self.sees(a) {
+            return;
+        }
+        let draw = || unsafe {
+            let dc = self.dc.cast::<ID2D1DeviceContext5>()?;
+            let doc = dc.CreateSvgDocument(SHCreateMemStream(Some(svg.as_bytes())).as_ref(), D2D_SIZE_F { width: size, height: size })?;
+            let (root, col) = (doc.GetRoot()?, c(col));
+            // Without a size of its own it fills the one asked for.
+            for own in [w!("width"), w!("height")] {
+                let _ = root.RemoveAttribute(own);
+            }
+            root.SetAttributeValue2(w!("color"), D2D1_SVG_ATTRIBUTE_POD_TYPE_COLOR, &col as *const _ as _, size_of_val(&col) as u32)?;
+            let mut before = Matrix3x2::default();
+            dc.GetTransform(&mut before);
+            dc.SetTransform(&(Matrix3x2::translation(a.x + (a.w - size) / 2.0, a.y + (a.h - size) / 2.0) * before));
+            dc.DrawSvgDocument(&doc);
+            dc.SetTransform(&before);
+            Ok::<_, Error>(())
+        };
+        let _ = draw();
     }
     fn upload(&self, b: &Bitmap) -> Option<ID2D1Bitmap1> {
         let gen = self.gfx.generation();
