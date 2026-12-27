@@ -93,6 +93,10 @@ To do without the pill on the main monitor, turn off *Settings → Bar → Islan
 login codes and screenshots then take the place of the clock for a few seconds. For the music, turn on the *Media* island in the same place;
 a timer is in the home panel, a click on the date away.
 
+To keep many apps on the bar without filling it, put them in folders: right-click an app and choose *Put in a folder…*, or drag it onto the
+middle of a folder that is there. A click on the folder opens a column with its apps. An app that is running also has its own button on the bar.
+A right click on the folder renames it or puts its apps back on the bar; a right click on an app inside takes it out.
+
 To keep a notification-area icon on the bar, open quick settings and choose *Pin icons* beside *In the background*.
 You can also use *Settings → Bar → Tray icons*. Pinned icons appear together while their apps are running.
 Drag the group to move it. When space runs out, select the count to see the rest in quick settings.

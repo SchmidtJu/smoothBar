@@ -151,9 +151,9 @@ pub fn draw(ui: &mut Ui, w: &What) {
             for (n, t) in rest.iter().enumerate() {
                 let r = rect(12.0 + (n % 5) as f32 * 84.0, 12.0 + (n / 5) as f32 * 86.0, 84.0, 86.0).inset(2.0, 2.0);
                 let name = st.app_name(&t.id);
-                let s = ui.spot(r, &name, 14.0, Act::App(t.id.clone()));
-                s.alt = Act::Open(What::Menu(Menu::App(t.id.clone())));
-                ui.picture(&IconRef::App(t.id.clone()), rect(r.cx() - 18.0, r.y + 12.0, 36.0, 36.0));
+                let (act, menu) = st.button(&t.id);
+                ui.spot(r, &name, 14.0, act).alt = Act::Open(What::Menu(menu));
+                draw_sprite(ui.p, &c, &ui.face(&t.id), rect(r.cx() - 18.0, r.y + 12.0, 36.0, 36.0));
                 ui.center(&name, rect(r.x + 4.0, r.bottom() - 26.0, r.w - 8.0, 18.0), 11.5, 400, c.text);
                 if !t.windows.is_empty() {
                     let col = if st.alert(t) { c.warn } else { c.accent };

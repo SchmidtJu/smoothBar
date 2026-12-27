@@ -17,7 +17,7 @@ const LINE: f32 = 34.0;
 pub fn pinned(st: &State) -> Vec<String> {
     match &st.cfg.bar.start_pins {
         Some(p) => p.clone(),
-        None => st.pins().to_vec(),
+        None => st.pins().iter().flat_map(|p| st.cfg.bar.folders.get(p).map_or(std::slice::from_ref(p), |f| &f.apps)).cloned().collect(),
     }
 }
 /// The apps listed below the pins.

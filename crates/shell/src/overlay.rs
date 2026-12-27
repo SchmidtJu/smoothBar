@@ -389,11 +389,14 @@ impl Overlay {
         // What floats: at most one popover, one sheet, one menu, one tooltip.
         let floating = |p: &Option<Panel>, sheet: bool| p.clone().filter(|p| grown.is_none() && in_the_middle(&p.what) == sheet);
         let apps = places.iter().find(|i| i.0 == Island::Apps && st.cfg.bar.magnify).map(|i| i.1);
+        let folder = panel.as_ref().filter(|p| matches!(p.what, What::Folder(_))).map(|p| layout::above(st, cx.ctx, p.from, views::size(st, &sh, cx.ctx, &p.what), 10.0));
         let rect_of = |p: &Panel| {
             let s = views::size(st, &sh, cx.ctx, &p.what);
             match &p.what {
                 w if in_the_middle(w) => layout::middle(cx.ctx, s),
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
+                // Above an app in a folder there is the next one.
+                What::Tip(_) if folder.is_some_and(|f| f.contains(p.from.cx(), p.from.cy())) => layout::beside(cx.ctx, p.from, s),
                 // Magnified apps reach above the bar.
                 What::Tip(_) => layout::above(st, cx.ctx, p.from, s, if apps.is_some_and(|a| a.contains(p.from.cx(), p.from.cy())) { 19.0 } else { 9.0 }),
                 w if panel_owner(w).is_some() => layout::popover(st, cx.ctx, p.from, s),
@@ -626,6 +629,12 @@ impl Overlay {
     pub fn anchor(&self, st: &State, i: Island) -> Rect {
         let edge = if st.cfg.bar.edge == Edge::Bottom { self.ctx.h } else { 0.0 };
         self.island(i).or_else(|| self.island(Island::Pill)).unwrap_or(rect(self.ctx.w / 2.0, edge, 0.0, 0.0))
+    }
+
+    /// Where a button among the apps is, found by what it does.
+    pub fn button(&self, act: impl Fn(&Act) -> bool) -> Option<Rect> {
+        let bar = self.surface(Slot::Bar(Island::Apps))?;
+        bar.page.out.spots.iter().find(|s| act(&s.act)).map(|s| s.r.offset(bar.rect.x, bar.rect.y))
     }
 
     /// The pointer is over the apps, at `x` in units of the interface, or no longer there.

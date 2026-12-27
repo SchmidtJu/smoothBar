@@ -9,10 +9,10 @@ use crate::ui::Role;
 use crate::uia::Ask;
 use crate::views::topic;
 use crate::win::{self, Button, Ev};
-use smooth_core::config::{Bar, Island};
+use smooth_core::config::{is_folder, Bar, Island};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::i18n::tr;
-use smooth_core::layout::{drop_index, move_item, zone_at, Zone};
+use smooth_core::layout::{drop_index, move_item, over, zone_at, Zone};
 use smooth_core::{rect, Rect};
 use smooth_platform::{audio, clipboard, keys, util, wins};
 use std::sync::atomic::Ordering::Relaxed;
@@ -37,8 +37,8 @@ pub enum Grab {
     /// The slider and its box, and whether it is one of the thick ones.
     Slide(Slide, Rect, bool),
     Text(Field, Slot),
-    /// An app being moved along the bar.
-    App(String, isize),
+    /// An app being moved along the bar, its screen, and the folder it is over.
+    App(String, isize, Option<String>),
     Island(Island),
     /// A window hanging on the pointer by its picture.
     Window,
@@ -46,6 +46,8 @@ pub enum Grab {
 
 /// Pointer travel that turns a click into a drag.
 const APP_DRAG: f32 = 5.0;
+/// How close to the middle of a folder an app has to be let go to end up in it.
+const INTO: f32 = 12.0;
 const ISLAND_DRAG: f32 = 9.0;
 const TAKE_DRAG: f32 = 6.0;
 /// A click on a preview may be a hurried one.
@@ -131,7 +133,7 @@ impl App {
                         let place = *place;
                         self.hide_tip();
                         self.feel(n, Slot::Bar(Island::Apps), place, None);
-                        self.grab = Grab::App(key, h);
+                        self.grab = Grab::App(key, h, None);
                         self.drag_app(n, x);
                     }
                     (Slot::Bar(i), None) if far > ISLAND_DRAG && *i != Island::Pill && self.shown.panel.is_none() => {
@@ -470,7 +472,7 @@ impl App {
                 self.feel(n, slot, place, None);
             }
             Grab::Slide(s, ..) => self.slide_end(&s),
-            Grab::App(id, _) => self.drop_app(n, &id),
+            Grab::App(id, _, into) => self.drop_app(n, &id, into),
             Grab::Island(..) => {
                 self.shown.held = None;
                 self.dirty |= topic::VIEW;
@@ -494,9 +496,9 @@ impl App {
                 }
             }
             Grab::Slide(s, ..) => self.slide_end(&s),
-            Grab::App(id, win) => {
+            Grab::App(id, win, into) => {
                 if let Some(n) = self.index(win) {
-                    self.drop_app(n, &id);
+                    self.drop_app(n, &id, into);
                 }
             }
             Grab::Island(..) => {
@@ -557,8 +559,8 @@ impl App {
     }
 
     fn drag_app(&mut self, n: usize, x: f32) {
-        let Grab::App(id, _) = &self.grab else { return };
-        let id = id.clone();
+        let Grab::App(id, _, into) = &self.grab else { return };
+        let (id, was) = (id.clone(), into.clone());
         let scale = self.screens[n].scale;
         let _ = self.screens[n].with(&self.st, self.motion, Slot::Bar(Island::Apps), |_, s| {
             s.page.held = Some(id.clone());
@@ -568,6 +570,22 @@ impl App {
         let Some(s) = self.screens[n].surface(Slot::Bar(Island::Apps)) else { return };
         let centres: Vec<(String, f32)> = s.page.out.spots.iter().filter_map(|p| Some((p.drag.clone()?, p.r.cx() + s.rect.x))).collect();
         let Some(from) = centres.iter().position(|c| c.0 == id) else { return };
+        let folders: Vec<_> = centres.iter().filter(|c| is_folder(&c.0) && !is_folder(&id)).collect();
+        let now = over(&folders.iter().map(|c| c.1).collect::<Vec<_>>(), x, INTO).map(|i| folders[i].0.clone());
+        if now != was {
+            // The folder gives way to what is about to go into it.
+            for (f, p) in [(&was, Poke::Up), (&now, Poke::Down)] {
+                if let Some(f) = f {
+                    self.poke(f, p);
+                }
+            }
+            if let Grab::App(_, _, into) = &mut self.grab {
+                into.clone_from(&now);
+            }
+        }
+        if now.is_some() {
+            return;
+        }
         let to = drop_index(&centres.iter().map(|c| c.1).collect::<Vec<_>>(), from, x);
         if to != from {
             let place = |st: &State, k: &str| st.order.iter().position(|o| o == k);
@@ -577,12 +595,16 @@ impl App {
             }
         }
     }
-    fn drop_app(&mut self, n: usize, _id: &str) {
+    fn drop_app(&mut self, n: usize, id: &str, into: Option<String>) {
         let _ = self.screens[n].with(&self.st, self.motion, Slot::Bar(Island::Apps), |_, s| s.page.held = None);
         self.dirty |= topic::APPS;
         let pins: Vec<String> = self.st.order.iter().filter(|o| self.st.pins().contains(o)).cloned().collect();
         if pins != self.st.pins() {
             self.set(|c| c.bar.pins = Some(pins));
+        }
+        if let Some(f) = into {
+            self.poke(&f, Poke::Up);
+            self.pins(|b| drop(b.file_app(id, Some(&f), "")));
         }
     }
     fn drag_island(&mut self, n: usize, i: Island, x: f32) {
@@ -756,6 +778,11 @@ impl App {
                         self.set_field(None);
                         self.forget_password();
                         self.dirty |= topic::VIEW;
+                    }
+                    Some(Field::Folder) => {
+                        // Never mind the new name.
+                        self.st.renaming = None;
+                        self.close(true)
                     }
                     _ => self.close(true),
                 }
@@ -995,7 +1022,7 @@ impl App {
                 // Counted along the bar of the main screen, whatever the others show.
                 let at = At { monitor: self.st.main, ..self.keyboard() };
                 if let Some(id) = self.st.tasks_on(at.monitor).get(n).map(|t| t.id.clone()) {
-                    self.act(if new { Act::NewWindow(id) } else { Act::App(id) }, at);
+                    self.act(if new && !is_folder(&id) { Act::NewWindow(id) } else { self.st.button(&id).0 }, at);
                 }
             }
             Key::VolumeUp => self.volume(2),

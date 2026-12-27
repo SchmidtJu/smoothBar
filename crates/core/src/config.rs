@@ -246,6 +246,8 @@ pub struct Bar {
     pub disk: DiskShows,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
+    /// Apps kept together behind one button. The key of a folder stands among the pins, those in it do not.
+    pub folders: BTreeMap<String, Folder>,
     pub hidden_apps: Vec<String>,
     pub icons: BTreeMap<String, String>,
     pub start_pins: Option<Vec<String>>,
@@ -253,7 +255,88 @@ pub struct Bar {
     pub tray_pins: Vec<String>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Folder {
+    pub name: String,
+    pub apps: Vec<String>,
+}
+
+const FOLDER: &str = "folder:";
+/// Whether a pin is a folder and not an app.
+pub fn is_folder(id: &str) -> bool {
+    id.starts_with(FOLDER)
+}
+
 impl Bar {
+    pub fn folder_of(&self, app: &str) -> Option<&str> {
+        self.folders.iter().find(|f| f.1.apps.iter().any(|a| a == app)).map(|f| f.0.as_str())
+    }
+    /// Put an app into a folder, or into a new one that takes its place on the bar. Returns the folder.
+    /// Like everything that moves pins it needs them to be the user's own by now.
+    pub fn file_app(&mut self, app: &str, folder: Option<&str>, name: &str) -> String {
+        let key = match folder.filter(|f| self.folders.contains_key(*f)) {
+            Some(f) => f.to_string(),
+            None => (1..).map(|n| format!("{FOLDER}{n}")).find(|k| !self.folders.contains_key(k)).unwrap(),
+        };
+        let from = self.folder_of(app).map(str::to_string);
+        if from.as_ref() == Some(&key) {
+            return key;
+        }
+        let pins = self.pins.get_or_insert_default();
+        if !pins.contains(&key) {
+            let at = pins.iter().position(|p| p == app || Some(p) == from.as_ref()).map_or(pins.len(), |i| i + 1);
+            pins.insert(at, key.clone());
+        }
+        self.lift_app(app);
+        self.folders.entry(key.clone()).or_insert_with(|| Folder { name: name.into(), apps: vec![] }).apps.push(app.into());
+        self.drop_empty();
+        key
+    }
+    /// Back to the bar, next to the folder it was in.
+    pub fn take_out(&mut self, app: &str) {
+        let Some(key) = self.folder_of(app).map(str::to_string) else { return };
+        self.lift_app(app);
+        let pins = self.pins.get_or_insert_default();
+        let at = pins.iter().position(|p| *p == key).map_or(pins.len(), |i| i + 1);
+        pins.insert(at, app.into());
+        self.drop_empty();
+    }
+    /// The apps of a folder take its place.
+    pub fn dissolve(&mut self, folder: &str) {
+        let Some(f) = self.folders.remove(folder) else { return };
+        let pins = self.pins.get_or_insert_default();
+        let at = pins.iter().position(|p| p == folder).unwrap_or(pins.len());
+        pins.retain(|p| p != folder);
+        pins.splice(at..at, f.apps);
+    }
+    /// Off the bar, whether it was there by itself or in a folder.
+    pub fn forget_app(&mut self, app: &str) {
+        self.lift_app(app);
+        self.drop_empty();
+    }
+    fn lift_app(&mut self, app: &str) {
+        self.pins.get_or_insert_default().retain(|p| p != app);
+        self.folders.values_mut().for_each(|f| f.apps.retain(|a| a != app));
+    }
+    /// A folder does not stay empty.
+    fn drop_empty(&mut self) {
+        self.folders.retain(|_, f| !f.apps.is_empty());
+        let folders = &self.folders;
+        self.pins.get_or_insert_default().retain(|p| !is_folder(p) || folders.contains_key(p));
+    }
+    /// What was changed by hand: every app is in one place, and every folder can be reached.
+    fn repair_folders(&mut self) {
+        let mut seen = std::collections::HashSet::new();
+        for f in self.folders.values_mut() {
+            f.apps.retain(|a| !is_folder(a) && seen.insert(a.clone()));
+        }
+        self.folders.retain(|k, f| is_folder(k) && !f.apps.is_empty());
+        if let Some(pins) = &mut self.pins {
+            pins.retain(|p| if is_folder(p) { self.folders.contains_key(p) } else { !seen.contains(p) });
+            pins.extend(self.folders.keys().filter(|k| !pins.contains(k)).cloned().collect::<Vec<_>>());
+        }
+    }
     pub fn toggle_tray_pin(&mut self, key: &str) {
         if self.tray_pins.iter().any(|k| k == key) {
             self.tray_pins.retain(|k| k != key);
@@ -411,6 +494,7 @@ impl Default for Bar {
             labels: true,
             disk: DiskShows::Free,
             pins: None,
+            folders: BTreeMap::new(),
             hidden_apps: vec![],
             icons: BTreeMap::new(),
             start_pins: None,
@@ -506,6 +590,7 @@ impl Config {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
             }
         }
+        self.bar.repair_folders();
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
@@ -541,12 +626,64 @@ mod tests {
         assert!(!saved.bar.magnify);
     }
 
+    fn with_pins(pins: &str) -> Bar {
+        Bar { pins: Some(pins.split_whitespace().map(String::from).collect()), ..Default::default() }
+    }
+    fn shown(b: &Bar) -> String {
+        let one = |p: &String| b.folders.get(p).map_or(p.clone(), |f| format!("({})", f.apps.join(" ")));
+        b.pins.iter().flatten().map(one).collect::<Vec<_>>().join(" ")
+    }
+    #[test]
+    fn apps_go_into_folders_and_out_again() {
+        let mut b = with_pins("a b c d");
+        let one = b.file_app("b", None, "Games");
+        assert_eq!((shown(&b).as_str(), b.folders[&one].name.as_str()), ("a (b) c d", "Games"), "it takes the place of the app");
+        b.file_app("d", Some(&one), "");
+        b.file_app("d", Some(&one), "");
+        b.file_app("open", Some(&one), "");
+        assert_eq!(shown(&b), "a (b d open) c", "one that was not pinned too");
+        assert_eq!((b.folder_of("d"), b.folder_of("a")), (Some(one.as_str()), None));
+        let two = b.file_app("d", None, "Tools");
+        assert!(two != one && is_folder(&two) && !is_folder("d"));
+        assert_eq!(shown(&b), "a (b open) (d) c", "next to the folder it was in");
+        b.take_out("open");
+        assert_eq!(shown(&b), "a (b) open (d) c");
+        b.file_app("d", Some(&one), "");
+        assert_eq!(shown(&b), "a (b d) open c", "an empty folder goes");
+        b.dissolve(&one);
+        assert_eq!((shown(&b).as_str(), b.folders.len()), ("a b d open c", 0));
+    }
+    #[test]
+    fn the_last_one_out_takes_the_place_of_the_folder() {
+        let mut b = with_pins("a b c");
+        b.file_app("b", None, "");
+        b.take_out("b");
+        assert_eq!((shown(&b).as_str(), b.folders.len()), ("a b c", 0));
+        // Alone in one folder and on to a new one.
+        b.file_app("b", None, "");
+        b.file_app("b", None, "");
+        assert_eq!(shown(&b), "a (b) c");
+        b.forget_app("b");
+        b.forget_app("a");
+        assert_eq!((shown(&b).as_str(), b.folders.len()), ("c", 0));
+    }
+    #[test]
+    fn folders_changed_by_hand_lose_no_app() {
+        let c = Config::parse(
+            "[bar]\npins = [\"a\", \"b\", \"folder:9\"]\n[bar.folders.\"folder:1\"]\nname = \"x\"\napps = [\"b\", \"c\"]\n[bar.folders.\"folder:2\"]\napps = [\"c\"]\n[bar.folders.odd]\napps = [\"d\"]",
+        );
+        assert_eq!((shown(&c.bar).as_str(), c.bar.folders.len()), ("a (b c)", 1));
+        assert!(Config::parse("[bar]\npins = [\"a\"]").bar.folders.is_empty());
+        assert_eq!(Config::parse("").bar.pins, None, "the pins of the taskbar are still followed");
+    }
+
     #[test]
     fn round_trip() {
         let mut c = Config::default();
         c.bar.icons.insert("app".into(), "C:\\x.png".into());
         c.weather.town = Some(Town { name: "Łódź".into(), region: "PL".into(), lat: 51.7, lon: 19.4 });
-        c.bar.pins = Some(vec!["a".into()]);
+        c.bar.pins = Some(vec!["a".into(), "b".into()]);
+        c.bar.file_app("b", None, "3D");
         let old = Config::parse("[bar]\nall_screens = false").bar;
         assert!(!old.floating_panels && old.main_only.is_empty() && old.main_pill);
         c.bar.main_pill = false;

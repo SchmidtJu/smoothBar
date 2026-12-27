@@ -11,7 +11,7 @@ use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, Config, Edge, Glass, Hide, Island, Lang, MotionSpeed, MotionStyle, Seat, Theme};
+use smooth_core::config::{Agents, Config, Edge, Folder, Glass, Hide, Island, Lang, MotionSpeed, MotionStyle, Seat, Theme};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::release::{Memory, News, Version};
@@ -952,14 +952,12 @@ impl App {
                 st.apps.retain(|a| a.id != id);
                 st.icons.borrow_mut().remove(&id);
                 let start = st.cfg.bar.start_pins.clone().filter(|v| v.contains(&id));
-                let bar = Some(st.pins().to_vec()).filter(|v| v.contains(&id));
-                if start.is_some() || bar.is_some() {
-                    let without = |v: Vec<String>| v.into_iter().filter(|p| *p != id).collect::<Vec<_>>();
-                    let (start, bar) = (start.map(without), bar.map(without));
-                    self.set(|c| {
-                        c.bar.start_pins = start.or(c.bar.start_pins.take());
-                        c.bar.pins = bar.or(c.bar.pins.take());
-                    });
+                let bar = st.on_bar(&id);
+                if let Some(v) = start {
+                    self.set(|c| c.bar.start_pins = Some(v.into_iter().filter(|p| *p != id).collect()));
+                }
+                if bar {
+                    self.pins(|b| b.forget_app(&id));
                 }
                 self.windows();
                 self.refresh_search();
@@ -1259,8 +1257,9 @@ impl App {
         let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
         let mend = |v: &[String]| smooth_core::tasks::mend(v, &st.shortcuts, &apps);
         let (bar, start) = (st.cfg.bar.pins.as_deref().map(mend), st.cfg.bar.start_pins.as_deref().map(mend));
+        let folders = st.cfg.bar.folders.iter().map(|(k, f)| (k.clone(), Folder { name: f.name.clone(), apps: mend(&f.apps) })).collect();
         st.taskbar_pins = mend(&st.taskbar_pins);
-        self.set(|c| (c.bar.pins, c.bar.start_pins) = (bar, start));
+        self.set(|c| (c.bar.pins, c.bar.start_pins, c.bar.folders) = (bar, start, folders));
     }
 
     /// Read the list of windows and match them with apps.
@@ -1479,12 +1478,15 @@ impl App {
             What::Widget(i) => *i,
             What::Weather | What::Quick(_) => Island::Status,
             What::Start if self.st.cfg.bar.floating_panels => Island::Apps,
-            What::Windows(_) => Island::Apps,
+            What::Windows(_) | What::Folder(_) | What::Rename(_) => Island::Apps,
             _ => Island::Pill,
         };
         let floats = from.is_some() && crate::overlay::panel_owner(&what).is_some();
         let from = from.or_else(|| {
             let s = self.screen(monitor)?;
+            if let What::Folder(id) | What::Rename(id) = &what {
+                return s.button(|a| matches!(a, Act::Toggle(What::Folder(f)) if f == id)).or_else(|| Some(s.anchor(&self.st, island)));
+            }
             if !self.st.cfg.bar.floating_panels || crate::overlay::panel_owner(&what).is_none() {
                 return Some(s.anchor(&self.st, island));
             }
@@ -1568,6 +1570,13 @@ impl App {
                     }
                     _ => {}
                 }
+            }
+            What::Rename(id) => {
+                let mut t = TextBox::new(&self.st.app_name(id));
+                t.select_all();
+                self.st.drafts.insert(Field::Folder, t);
+                self.st.renaming = Some(id.clone());
+                self.set_field(Some(Field::Folder));
             }
             What::Update if self.st.update.release.is_none() => self.look_for_update(),
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
@@ -1993,8 +2002,11 @@ impl App {
         if was.bar.pins != now.bar.pins || was.bar.hidden_apps != now.bar.hidden_apps {
             self.windows();
         }
-        if was.bar.pins != now.bar.pins || was.bar.start_pins != now.bar.start_pins {
+        if was.bar.pins != now.bar.pins || was.bar.start_pins != now.bar.start_pins || was.bar.folders != now.bar.folders {
             crate::search::pins_changed(&mut self.st);
+        }
+        if matches!(self.panel(), Some(What::Folder(id) | What::Rename(id)) if !now.bar.folders.contains_key(id)) {
+            self.close(true);
         }
         if was.bar.icons != now.bar.icons || was.bar.magnify != now.bar.magnify || was.bar.icon_size != now.bar.icon_size {
             self.after(Tick::Restyle, 0);

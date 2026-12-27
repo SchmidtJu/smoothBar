@@ -208,6 +208,32 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "power" => What::Quick(Quick::Power),
         "weather" => What::Weather,
         "menu" => What::Menu(Menu::App("Notes".into())),
+        "folder" | "folder-bar" | "folder-rename" | "menu-folder" | "menu-folders" | "menu-in-folder" => {
+            let ids: Vec<String> = st.apps.iter().map(|a| a.id.clone()).collect();
+            st.cfg.bar.pins = Some(ids.clone());
+            let f = st.cfg.bar.file_app(&ids[1], None, "Games");
+            for id in &ids[2..6] {
+                st.cfg.bar.file_app(id, Some(&f), "");
+            }
+            st.cfg.bar.file_app(&ids[7], None, "3D printing");
+            match name {
+                "folder" => What::Folder(f),
+                "folder-rename" => {
+                    st.drafts.insert(Field::Folder, TextBox::new("Games"));
+                    st.field = Some(Field::Folder);
+                    What::Rename(f)
+                }
+                "menu-folder" => What::Menu(Menu::Folder(f)),
+                "menu-folders" => What::Menu(Menu::Folders("Notes".into())),
+                "menu-in-folder" => What::Menu(Menu::App(ids[2].clone())),
+                _ => {
+                    st.cfg.bar.order.retain(|i| !matches!(i, Island::Wallpaper | Island::Github | Island::Ai));
+                    st.code = None;
+                    st.tasks = smooth_core::tasks::arrange(&mut st.order, st.cfg.bar.pins.as_deref().unwrap(), &[(1, ids[2].clone())], &[]);
+                    return Some(vec![]);
+                }
+            }
+        }
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),
         "tip" => What::Tip("Visual Studio Code".into()),

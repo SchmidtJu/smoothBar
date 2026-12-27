@@ -40,6 +40,7 @@ pub mod g {
     pub const UP: char = '\u{E70E}';
     pub const BACK: char = '\u{E72B}';
     pub const FOLDER: char = '\u{E8B7}';
+    pub const INTO: char = '\u{E8DE}';
     pub const FILE: char = '\u{E8A5}';
     pub const GLOBE: char = '\u{E774}';
     pub const CALC: char = '\u{E8EF}';
@@ -140,6 +141,8 @@ pub enum Drawn {
     Dot(Color),
     /// The mark of Start.
     Mark,
+    /// The first few of the apps in it.
+    Folder(Vec<Drawn>),
 }
 impl PartialEq for Drawn {
     fn eq(&self, o: &Self) -> bool {
@@ -148,6 +151,7 @@ impl PartialEq for Drawn {
             (Drawn::Letter(a), Drawn::Letter(b)) => a == b,
             (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
             (Drawn::Mark, Drawn::Mark) => true,
+            (Drawn::Folder(a), Drawn::Folder(b)) => a == b,
             _ => false,
         }
     }
@@ -345,6 +349,17 @@ impl<'a, 'p> Ui<'a, 'p> {
             self.out.caret = Some(rect(a.x + caret - shift, a.cy() - size * 0.7, 1.6, size * 1.4));
         }
     }
+    /// The picture of a button among the apps.
+    pub fn face(&self, id: &str) -> Drawn {
+        let bar = &self.st.cfg.bar;
+        if let Some(f) = bar.folders.get(id) {
+            return Drawn::Folder(f.apps.iter().take(4).map(|a| self.face(a)).collect());
+        }
+        match self.st.icon(bar.icons.get(id).map_or(id, |k| k)) {
+            Some(b) => Drawn::Icon(b, 1.0),
+            None => Drawn::Letter(self.st.app_name(id)),
+        }
+    }
     /// Draw an app or file picture, or its first letter until it arrives.
     pub fn picture(&self, i: &IconRef, r: Rect) {
         // Out of sight there is no need to load anything either.
@@ -392,6 +407,16 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
         Drawn::Icon(b, o) => p.image_fit(b, r, *o),
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
+        Drawn::Folder(apps) => {
+            p.fill(r, r.h * 0.26, c.track);
+            let (gap, size) = (r.h * 0.08, r.h * 0.35);
+            for (i, d) in apps.iter().take(4).enumerate() {
+                let (col, row) = ((i % 2) as f32, (i / 2) as f32);
+                let left = r.cx() - gap / 2.0 - size;
+                let top = r.cy() - gap / 2.0 - size;
+                draw_sprite(p, c, d, rect(left + col * (size + gap), top + row * (size + gap), size, size));
+            }
+        }
         // Four drops around a point.
         Drawn::Mark => {
             for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {

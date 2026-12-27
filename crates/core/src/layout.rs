@@ -105,6 +105,11 @@ pub fn drop_index(centres: &[f32], from: usize, x: f32) -> usize {
     i
 }
 
+/// The thing whose middle is within `reach` of a point: something let go of there goes into it, not beside it.
+pub fn over(centres: &[f32], x: f32, reach: f32) -> Option<usize> {
+    centres.iter().position(|c| (c - x).abs() <= reach)
+}
+
 pub fn move_item<T>(v: &mut Vec<T>, from: usize, to: usize) {
     if from != to && from < v.len() && to < v.len() {
         let x = v.remove(from);
@@ -135,6 +140,17 @@ pub fn land(size: (f32, f32), at: (f32, f32), work: Rect) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn into_a_folder_or_past_it() {
+        // Three places, 42 apart; the first is dragged to the right, over the second.
+        let c = [21.0, 63.0, 105.0];
+        assert_eq!((over(&c[1..2], 45.0, 12.0), drop_index(&c, 0, 45.0)), (None, 0));
+        assert_eq!(over(&c[1..2], 52.0, 12.0), Some(0));
+        assert_eq!(over(&c[1..2], 74.0, 12.0), Some(0));
+        assert_eq!((over(&c[1..2], 76.0, 12.0), drop_index(&c, 0, 76.0)), (None, 1));
+        // They have changed places, and it stays that way.
+        assert_eq!((over(&c[..1], 76.0, 12.0), drop_index(&c, 1, 76.0)), (None, 1));
+    }
     #[test]
     fn a_dropped_window_stays_on_its_screen() {
         let work = rect(-1920.0, 360.0, 1920.0, 1040.0);

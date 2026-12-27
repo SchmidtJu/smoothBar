@@ -3,6 +3,13 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Next
+
+### New
+
+- Apps on the bar can be put in folders, such as games or tools. Right-click an app and choose "Put in a folder…", or drag it onto a folder.
+  A click on the folder opens a column with its apps.
+
 ## 0.5.0
 
 ### New

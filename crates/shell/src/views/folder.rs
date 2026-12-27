@@ -1,0 +1,44 @@
+//! A folder of the bar: a column of its apps, and the field for its name.
+use crate::state::*;
+use crate::ui::*;
+use smooth_core::i18n::{plural, tr};
+use smooth_core::rect;
+
+const PAD: f32 = 7.0;
+const CELL: f32 = 44.0;
+const ICON: f32 = 28.0;
+pub const RENAME: (f32, f32) = (260.0, 62.0);
+
+fn apps<'a>(st: &'a State, id: &str) -> &'a [String] {
+    st.cfg.bar.folders.get(id).map_or(&[], |f| &f.apps)
+}
+pub fn size(st: &State, ctx: Ctx, id: &str) -> (f32, f32) {
+    (CELL + 2.0 * PAD, (apps(st, id).len().max(1) as f32 * CELL + 2.0 * PAD).min(ctx.h - 90.0))
+}
+pub fn draw(ui: &mut Ui, id: &str) {
+    ui.out.body = Some((ui.p.area().inset(PAD, PAD), apps(ui.st, id).len().max(1) as f32 * CELL));
+}
+pub fn body(ui: &mut Ui, id: &str) {
+    let (st, c) = (ui.st, ui.c);
+    let mut a = ui.p.area();
+    for app in apps(st, id) {
+        let r = a.cut_top(CELL).inset(2.0, 2.0);
+        let name = st.app_name(app);
+        let task = st.tasks.iter().find(|t| t.id == *app && !t.windows.is_empty());
+        let open = task.map_or(String::new(), |t| format!(", {}", plural(t.windows.len() as u64, "window", "windows", ["okno", "okna", "okien"])));
+        let s = ui.spot(r, &format!("{name}{open}"), 13.0, Act::App(app.clone()));
+        s.alt = Act::Open(What::Menu(Menu::App(app.clone())));
+        s.tip = Some(name);
+        // Out of sight there is no need to load anything.
+        if ui.p.sees(r) {
+            draw_sprite(ui.p, &c, &ui.face(app), r.center(ICON, ICON));
+        }
+        if let Some(t) = task {
+            ui.p.fill(rect(r.cx() - 3.0, r.bottom() - 4.0, 6.0, 3.0), 1.5, if st.alert(t) { c.warn } else { c.accent });
+        }
+    }
+}
+pub fn rename(ui: &mut Ui) {
+    let a = ui.p.area().inset(12.0, 12.0);
+    ui.field(a, Field::Folder, tr("Name of the folder"), Some(g::FOLDER), 14.0);
+}

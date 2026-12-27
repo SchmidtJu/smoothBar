@@ -92,6 +92,13 @@ pub fn above(st: &State, ctx: Ctx, from: Rect, s: (f32, f32), gap: f32) -> Rect 
     let y = if st.cfg.bar.edge == Edge::Bottom { from.y.min(bottom + 3.0) - gap - s.1 } else { from.bottom().max(MARGIN + bar::PILL_H - 3.0) + gap };
     rect(x, y.clamp(MARGIN, (ctx.h - s.1 - MARGIN).max(MARGIN)), s.0, s.1)
 }
+/// To the right of `from`, or to its left where there is no room.
+pub fn beside(ctx: Ctx, from: Rect, s: (f32, f32)) -> Rect {
+    const GAP: f32 = 14.0;
+    let right = from.right() + GAP;
+    let x = if right + s.0 <= ctx.w - MARGIN { right } else { (from.x - GAP - s.0).max(MARGIN) };
+    rect(x, (from.cy() - s.1 / 2.0).clamp(MARGIN, (ctx.h - s.1 - MARGIN).max(MARGIN)), s.0, s.1)
+}
 /// A menu at a point: beside the pointer, or next to the bar, never off the screen.
 pub fn at(st: &State, ctx: Ctx, x: f32, y: f32, s: (f32, f32)) -> Rect {
     let bottom = st.cfg.bar.edge == Edge::Bottom;
@@ -116,6 +123,16 @@ mod tests {
     }
     fn shared() -> Shared {
         Gfx::fonts().unwrap()
+    }
+    #[test]
+    fn a_name_beside_an_icon_stays_on_the_screen() {
+        let (ctx, _) = screen(1920.0, 1080.0);
+        for x in [8.0, 900.0, 1870.0] {
+            let from = rect(x, 700.0, 40.0, 40.0);
+            let r = beside(ctx, from, (180.0, 30.0));
+            assert!(r.x >= MARGIN && r.right() <= ctx.w - MARGIN && r.cy() == from.cy());
+            assert!(r.x > from.right() || r.right() < from.x);
+        }
     }
     #[test]
     fn tray_only_takes_space_for_visible_pins() {

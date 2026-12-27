@@ -27,12 +27,16 @@ pub fn question(st: &State, id: &str) -> String {
     };
     tr("Uninstall {}?").replace("{}", &name)
 }
+/// Into a folder of the bar, and out of it.
+fn filing(st: &State, id: &str) -> impl Iterator<Item = (char, &'static str, Act)> {
+    let out = st.cfg.bar.folder_of(id).map(|_| (g::BACK, tr("Take out of the folder"), Act::TakeOut(id.into())));
+    out.into_iter().chain([(g::INTO, tr("Put in a folder…"), Act::Open(What::Menu(Menu::Folders(id.into()))))])
+}
 fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
     let i = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: false });
     let bad = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: true });
     match m {
         Menu::App(id) => {
-            let t = st.tasks.iter().find(|t| t.id == *id);
             let windows = st.windows_on(id, monitor).len();
             let open = windows > 0;
             let game = id.starts_with("steam:");
@@ -51,7 +55,8 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 v.push(i(g::APPS, tr("All windows"), Act::Windows(id.clone())));
             }
             v.push(None);
-            v.push(if t.is_some_and(|t| t.pinned) { i(g::UNPIN, tr("Unpin from the bar"), Act::Unpin(id.clone())) } else { i(g::PIN, tr("Pin to the bar"), Act::Pin(id.clone())) });
+            v.push(if st.on_bar(id) { i(g::UNPIN, tr("Unpin from the bar"), Act::Unpin(id.clone())) } else { i(g::PIN, tr("Pin to the bar"), Act::Pin(id.clone())) });
+            v.extend(filing(st, id).map(|(glyph, label, act)| i(glyph, label, act)));
             v.push(if st.cfg.bar.icons.contains_key(id) { i(g::RESTART, tr("Original icon"), Act::ResetIcon(id.clone())) } else { i(g::PICTURE, tr("Change icon…"), Act::ChooseIcon(id.clone())) });
             v.push(i(g::HIDE, tr("Hide from the bar"), Act::HideApp(id.clone())));
             if open {
@@ -69,11 +74,26 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             let mut v = vec![i(g::WINDOW, tr("Open"), Act::Launch(id.clone()))];
             v.extend(run.into_iter().map(|(glyph, label, act)| i(glyph, label, act)));
             v.push(None);
-            v.extend(pins.into_iter().map(|(glyph, label, act)| i(glyph, label, act)));
+            v.extend(pins.into_iter().chain(filing(st, id)).map(|(glyph, label, act)| i(glyph, label, act)));
             if !gone.is_empty() {
                 v.push(None);
                 v.extend(gone.into_iter().map(|(glyph, label, act)| bad(glyph, label, act)));
             }
+            v
+        }
+        Menu::Folder(id) => vec![
+            i(g::FOLDER, tr("Open"), Act::Open(What::Folder(id.clone()))),
+            i(g::EDIT, tr("Rename"), Act::Open(What::Rename(id.clone()))),
+            None,
+            i(g::APPS, tr("Put its apps back on the bar"), Act::Dissolve(id.clone())),
+        ],
+        Menu::Folders(app) => {
+            let (all, own) = (&st.cfg.bar.folders, st.cfg.bar.folder_of(app));
+            let mut v: Vec<_> = all.iter().filter(|f| Some(f.0.as_str()) != own).map(|(k, f)| i(g::FOLDER, &f.name, Act::FileApp(app.clone(), Some(k.clone())))).collect();
+            if !v.is_empty() {
+                v.push(None);
+            }
+            v.push(i(g::ADD, tr("New folder"), Act::FileApp(app.clone(), None)));
             v
         }
         Menu::Uninstall(id) => {

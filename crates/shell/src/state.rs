@@ -2,7 +2,7 @@
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, AppsOn, Config, Island, Zones};
+use smooth_core::config::{is_folder, Agents, AppsOn, Config, Island, Zones};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
@@ -39,7 +39,11 @@ pub enum What {
     Weather,
     /// The windows of one app.
     Windows(String),
-    /// One of them, taken from there by the pointer.
+    /// The apps in a folder of the bar.
+    Folder(String),
+    /// What a folder is called.
+    Rename(String),
+    /// A window, taken from its preview by the pointer.
     Carried(isize),
     Menu(Menu),
     Tip(String),
@@ -60,6 +64,9 @@ pub enum Quick {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Menu {
     App(String),
+    Folder(String),
+    /// Which folder an app goes into.
+    Folders(String),
     StartApp(String),
     /// Asks first: many uninstallers do not.
     Uninstall(String),
@@ -114,6 +121,8 @@ pub enum Field {
     Filter,
     /// The search in what was copied.
     Clips,
+    /// The name of a folder.
+    Folder,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -152,6 +161,10 @@ pub enum Act {
     NewWindow(String),
     Pin(String),
     Unpin(String),
+    /// Put an app into a folder; `None`: into a new one.
+    FileApp(String, Option<String>),
+    TakeOut(String),
+    Dissolve(String),
     StartPin(String, bool),
     Uninstall(String),
     HideApp(String),
@@ -418,6 +431,8 @@ pub struct State {
     pub selected: usize,
     pub screen_day: i64,
     pub wifi_ask: Option<String>,
+    /// The folder whose name is in the field.
+    pub renaming: Option<String>,
     pub switch: Vec<isize>,
     pub monitor: isize,
     /// The main one of the screens with a bar.
@@ -501,6 +516,7 @@ impl State {
             selected: 0,
             screen_day: 0,
             wifi_ask: None,
+            renaming: None,
             switch: vec![],
             monitor: 0,
             main: 0,
@@ -551,6 +567,9 @@ impl State {
         app.or_else(|| self.apps.iter().find(|a| !name.is_empty() && a.name == *name)).map_or(id, |a| &a.id).clone()
     }
     pub fn app_name(&self, id: &str) -> String {
+        if let Some(f) = self.cfg.bar.folders.get(id) {
+            return f.name.clone();
+        }
         if let Some(a) = self.app(id) {
             return a.name.clone();
         }
@@ -569,6 +588,18 @@ impl State {
     }
     pub fn pins(&self) -> &[String] {
         self.cfg.bar.pins.as_deref().unwrap_or(&self.taskbar_pins)
+    }
+    /// Whether an app is kept on the bar, by itself or in a folder.
+    pub fn on_bar(&self, id: &str) -> bool {
+        self.pins().iter().any(|p| p == id) || self.cfg.bar.folder_of(id).is_some()
+    }
+    /// What a button among the apps does, and the menu it has.
+    pub fn button(&self, id: &str) -> (Act, Menu) {
+        if is_folder(id) {
+            (Act::Toggle(What::Folder(id.into())), Menu::Folder(id.into()))
+        } else {
+            (Act::App(id.into()), Menu::App(id.into()))
+        }
     }
     /// Whether an island belongs on the bar of a screen.
     pub fn shows(&self, i: Island, monitor: isize) -> bool {
@@ -725,6 +756,22 @@ mod tests {
         // With a single bar nothing may go missing.
         st.cfg.bar.all_screens = false;
         assert_eq!(shown(&st, 1), "pin0 a2 b1");
+    }
+    #[test]
+    fn an_app_in_a_folder_is_on_the_bar_while_it_runs() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None });
+        st.taskbar_pins = vec!["a".into(), "b".into(), "c".into()];
+        st.cfg.bar.pins = Some(st.pins().to_vec());
+        let f = st.cfg.bar.file_app("b", None, "Games");
+        let pins = st.pins().to_vec();
+        let mut shown = |w: &[(isize, String)]| smooth_core::tasks::arrange(&mut st.order, &pins, w, &[]).into_iter().map(|t| t.id).collect::<Vec<_>>();
+        assert_eq!(shown(&[]), ["a", &f, "c"]);
+        assert_eq!(shown(&[(1, "b".into())]), ["a", &f, "c", "b"]);
+        assert_eq!(shown(&[]), ["a", &f, "c"]);
+        assert!(st.on_bar("b") && st.on_bar("a") && !st.on_bar("x"));
+        assert_eq!(st.app_name(&f), "Games");
+        // Start has the apps, not the folder.
+        assert_eq!(crate::views::start::pinned(&st), ["a", "b", "c"]);
     }
     #[test]
     fn the_main_screen_shows_every_island() {

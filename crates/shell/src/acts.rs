@@ -5,7 +5,7 @@ use crate::overlay::{grows_from, panel_owner, Panel, Slot};
 use crate::state::*;
 use crate::surface::{Poke, STEP};
 use crate::views::topic;
-use smooth_core::config::Island;
+use smooth_core::config::{Bar, Island};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
@@ -76,17 +76,21 @@ impl App {
             Act::Admin(id) => self.launch(id, true),
             Act::NewWindow(id) => self.launch(id, false),
             Act::Pin(id) => {
-                let mut v = self.st.pins().to_vec();
-                if !v.contains(&id) {
-                    v.push(id);
+                if !self.st.on_bar(&id) {
+                    self.pins(|b| b.pins.get_or_insert_default().push(id));
                 }
-                self.set(|c| c.bar.pins = Some(v));
             }
-            Act::Unpin(id) => {
-                let mut v = self.st.pins().to_vec();
-                v.retain(|p| *p != id);
-                self.set(|c| c.bar.pins = Some(v));
+            Act::Unpin(id) => self.pins(|b| b.forget_app(&id)),
+            Act::FileApp(id, Some(folder)) => self.pins(|b| drop(b.file_app(&id, Some(&folder), ""))),
+            Act::FileApp(id, None) => {
+                // The folder appears where the app is now.
+                let from = self.screen(at.monitor).and_then(|s| s.button(|a| matches!(a, Act::App(x) if *x == id)));
+                let mut key = String::new();
+                self.pins(|b| key = b.file_app(&id, None, tr("New folder")));
+                self.open(What::Rename(key), Some(at.monitor), from);
             }
+            Act::TakeOut(id) => self.pins(|b| b.take_out(&id)),
+            Act::Dissolve(id) => self.pins(|b| b.dissolve(&id)),
             Act::StartPin(id, on) => {
                 let mut v = crate::views::start::pinned(&self.st);
                 v.retain(|p| *p != id);
@@ -419,6 +423,14 @@ impl App {
         }
     }
 
+    /// Change what is pinned. From the first change on the pins are the user's own, not those of the taskbar.
+    pub fn pins(&mut self, f: impl FnOnce(&mut Bar)) {
+        let now = self.st.pins().to_vec();
+        self.set(|c| {
+            c.bar.pins.get_or_insert(now);
+            f(&mut c.bar)
+        });
+    }
     fn windows_of(&self, id: &str, monitor: isize) -> Vec<isize> {
         self.st.windows_on(id, monitor).iter().map(|w| w.hwnd).collect()
     }
@@ -599,6 +611,7 @@ impl App {
                 }
             }
             Field::Name | Field::Font | Field::Github => self.set_field(None),
+            Field::Folder => self.close(true),
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -608,6 +621,15 @@ impl App {
         match f {
             Field::Name => self.set(|c| c.general.name = t),
             Field::Font => self.set(|c| c.look.font = t),
+            Field::Folder => {
+                if let Some(id) = self.st.renaming.clone().filter(|_| !t.is_empty()) {
+                    self.set(|c| {
+                        if let Some(f) = c.bar.folders.get_mut(&id) {
+                            f.name = t
+                        }
+                    });
+                }
+            }
             Field::Github => {
                 // A pasted address of the profile is fine too.
                 let name = t.trim_end_matches('/').rsplit(['/', '@']).next().unwrap_or("").to_string();
