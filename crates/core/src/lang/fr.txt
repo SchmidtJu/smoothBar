@@ -319,6 +319,7 @@ Pill on the main screen = Pilule sur l'écran principal
 Without it, the clock shows what is new. Music has an island of its own: Media = Sans elle, l'horloge affiche les nouveautés. La musique a son propre îlot : Multimédia
 Magnify icons = Agrandir les icônes
 Size while pointing = Taille au survol
+Icons beside it grow too = Agrandir aussi les icônes voisines
 Middle-click to close an app = Clic molette pour fermer une app
 Closes all its windows instead of opening a new one = Ferme toutes ses fenêtres au lieu d'en ouvrir une nouvelle
 App icon size = Taille des icônes d'apps

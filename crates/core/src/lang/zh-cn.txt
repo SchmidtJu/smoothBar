@@ -321,6 +321,7 @@ Pill on the main screen = 主屏幕上的胶囊
 Without it, the clock shows what is new. Music has an island of its own: Media = 关闭后由时钟显示新消息。音乐有自己的组件：媒体
 Magnify icons = 放大图标
 Size while pointing = 指向时的大小
+Icons beside it grow too = 同时放大旁边的图标
 Middle-click to close an app = 中键点击关闭应用
 Closes all its windows instead of opening a new one = 关闭该应用的所有窗口
 App icon size = 应用图标大小

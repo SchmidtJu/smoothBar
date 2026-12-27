@@ -319,6 +319,7 @@ Pill on the main screen = Pirula a fő képernyőn
 Without it, the clock shows what is new. Music has an island of its own: Media = Nélküle az óra mutatja az újdonságokat. A zenének saját szigete van: Média
 Magnify icons = Ikonok nagyítása
 Size while pointing = Méret rámutatáskor
+Icons beside it grow too = A szomszédos ikonok is nőnek
 Middle-click to close an app = Alkalmazás bezárása középső kattintással
 Closes all its windows instead of opening a new one = Minden ablakát bezárja új megnyitása helyett
 App icon size = Alkalmazásikonok mérete

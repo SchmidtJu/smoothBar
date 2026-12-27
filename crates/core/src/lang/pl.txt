@@ -318,6 +318,7 @@ Pill on the main screen = Pigułka na głównym ekranie
 Without it, the clock shows what is new. Music has an island of its own: Media = Bez niej nowości pokazuje zegar. Muzyka ma własną wyspę: Media
 Magnify icons = Powiększaj ikony
 Size while pointing = Rozmiar po wskazaniu
+Icons beside it grow too = Powiększaj też sąsiednie ikony
 Middle-click to close an app = Zamykaj aplikację środkowym przyciskiem myszy
 Closes all its windows instead of opening a new one = Zamyka wszystkie jej okna zamiast otwierać nowe
 App icon size = Rozmiar ikon aplikacji

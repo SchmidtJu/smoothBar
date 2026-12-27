@@ -320,6 +320,7 @@ Pill on the main screen = 기본 화면의 캡슐
 Without it, the clock shows what is new. Music has an island of its own: Media = 끄면 시계가 새 소식을 표시합니다. 음악에는 전용 섬이 있습니다: 미디어
 Magnify icons = 아이콘 확대
 Size while pointing = 가리킬 때 크기
+Icons beside it grow too = 옆 아이콘도 확대
 Middle-click to close an app = 가운데 버튼으로 클릭해 앱 닫기
 Closes all its windows instead of opening a new one = 새 창을 여는 대신 앱의 모든 창을 닫습니다.
 App icon size = 앱 아이콘 크기

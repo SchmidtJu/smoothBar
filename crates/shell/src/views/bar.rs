@@ -101,6 +101,10 @@ pub fn thickness(st: &State) -> f32 {
 pub fn slot(st: &State) -> f32 {
     st.cfg.bar.icon_size + st.cfg.bar.app_gap
 }
+/// How far from the pointer app icons still grow. With it on the middle of one, the next keeps its size or gets a good half of the growth.
+pub fn reach(st: &State) -> f32 {
+    slot(st) * if st.cfg.bar.magnify_beside { 2.2 } else { 1.0 }
+}
 /// What is left of the first app and right of the last. Close together they still keep clear of the round ends.
 pub fn ends(st: &State) -> f32 {
     let b = &st.cfg.bar;

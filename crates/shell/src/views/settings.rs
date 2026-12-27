@@ -306,6 +306,7 @@ fn rows(l: &mut List, p: Page) {
             if cfg.bar.magnify {
                 let n = cfg.bar.magnify_percent;
                 l.slide(tr("Size while pointing"), (n - Bar::MAGNIFY_MIN) as f32 / (Bar::MAGNIFY_MAX - Bar::MAGNIFY_MIN) as f32, &percent(n), Slide::Magnify);
+                l.toggle(tr("Icons beside it grow too"), "", cfg.bar.magnify_beside, |c| c.bar.magnify_beside ^= true);
             }
             l.toggle(tr("Show names while pointing"), "", cfg.bar.labels, |c| c.bar.labels ^= true);
             for id in &cfg.bar.hidden_apps {

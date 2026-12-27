@@ -17,7 +17,7 @@ those who use Smooth: what they will notice, in plain words.
 ### Better
 
 - The apps on the bar no longer get a light field behind them under the pointer. The icon alone answers to it,
-  and the ones beside it keep their size.
+  and the ones beside it keep their size. To let them grow too, turn on "Icons beside it grow too" under Settings → Bar → Apps.
 
 ## 0.6.0
 

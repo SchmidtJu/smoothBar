@@ -503,8 +503,7 @@ impl Page {
                     if fresh && s.magnify {
                         holder.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: self.ground(cx, r.h), Z: 0.0 })?;
                         if cx.st.cfg.bar.magnify && !cx.motion.reduced {
-                            // With the pointer on the middle of one, the next keeps its size.
-                            cx.lens.attach(&holder.cast()?, views::bar::slot(cx.st) * k, cx.st.cfg.bar.magnify_percent as f32 / 100.0)?;
+                            cx.lens.attach(&holder.cast()?, views::bar::reach(cx.st) * k, cx.st.cfg.bar.magnify_percent as f32 / 100.0)?;
                         }
                     }
                     if self.held.as_deref() != Some(&s.key) {

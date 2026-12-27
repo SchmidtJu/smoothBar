@@ -2207,6 +2207,7 @@ impl App {
         if was.bar.icons != now.bar.icons
             || was.bar.magnify != now.bar.magnify
             || was.bar.magnify_percent != now.bar.magnify_percent
+            || was.bar.magnify_beside != now.bar.magnify_beside
             || was.bar.icon_size != now.bar.icon_size
             || was.bar.app_gap != now.bar.app_gap
         {

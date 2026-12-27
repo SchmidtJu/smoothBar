@@ -253,6 +253,8 @@ pub struct Bar {
     pub magnify: bool,
     /// How large an app icon gets under the pointer, compared to its usual size.
     pub magnify_percent: u32,
+    /// The icons beside it grow as well, less the further away they are.
+    pub magnify_beside: bool,
     pub middle_click_closes: bool,
     pub labels: bool,
     pub disk: DiskShows,
@@ -526,6 +528,7 @@ impl Default for Bar {
             content_percent: 100,
             magnify: true,
             magnify_percent: 140,
+            magnify_beside: false,
             middle_click_closes: false,
             labels: true,
             disk: DiskShows::Free,
@@ -738,7 +741,7 @@ mod tests {
         assert!(!old.floating_panels && old.main_only.is_empty() && old.main_pill);
         c.bar.main_pill = false;
         c.bar.floating_panels = true;
-        c.bar.magnify_percent = 165;
+        (c.bar.magnify_percent, c.bar.magnify_beside) = (165, true);
         (c.bar.app_gap, c.bar.apps_height, c.bar.island_height, c.bar.content_percent) = (8.0, 52.0, 44.0, 115);
         c.bar.main_only = vec![Island::Pill, Island::ScreenTime];
         c.bar.screens.insert(r"\\?\DISPLAY#GSM5B7F#5&1&0&UID4352#{e6f0}".into(), Zones { right: vec![Island::Status], ..Default::default() });

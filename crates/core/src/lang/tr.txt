@@ -321,6 +321,7 @@ Pill on the main screen = Ana ekranda kapsül
 Without it, the clock shows what is new. Music has an island of its own: Media = Kapalıyken yenilikleri saat gösterir. Müziğin kendi adası vardır: Medya
 Magnify icons = Simgeleri büyüt
 Size while pointing = Üzerine gelince boyut
+Icons beside it grow too = Yandaki simgeler de büyüsün
 Middle-click to close an app = Orta tıkla uygulamayı kapat
 Closes all its windows instead of opening a new one = Yeni pencere açmak yerine tüm pencerelerini kapatır
 App icon size = Uygulama simge boyutu
