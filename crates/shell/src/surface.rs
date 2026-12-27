@@ -40,6 +40,8 @@ fn strip(i: i32, total: f32, k: f32) -> (f32, f32) {
 fn tile(k: f32) -> f32 {
     (TILE * k).round() / k
 }
+/// How far from the pointer icons still grow. The next one is 42 away and gets about a fifth of it.
+const REACH: f32 = 60.0;
 
 pub fn px(r: Rect, k: f32) -> Rect {
     let (x, y) = ((r.x * k).round(), (r.y * k).round());
@@ -503,7 +505,7 @@ impl Page {
                     if fresh && s.magnify {
                         holder.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: self.ground(cx, r.h), Z: 0.0 })?;
                         if cx.st.cfg.bar.magnify && !cx.motion.reduced {
-                            cx.lens.attach(&holder.cast()?, 92.0 * k, cx.st.cfg.bar.magnify_percent as f32 / 100.0)?;
+                            cx.lens.attach(&holder.cast()?, REACH * k, cx.st.cfg.bar.magnify_percent as f32 / 100.0)?;
                         }
                     }
                     if self.held.as_deref() != Some(&s.key) {

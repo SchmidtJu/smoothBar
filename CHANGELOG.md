@@ -14,7 +14,8 @@ those who use Smooth: what they will notice, in plain words.
 
 ### Better
 
-- The apps on the bar no longer get a light field behind them under the pointer. The icon alone answers to it.
+- The apps on the bar no longer get a light field behind them under the pointer. The icon alone answers to it,
+  and the ones beside it grow much less than before.
 
 ## 0.6.0
 
