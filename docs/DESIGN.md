@@ -51,8 +51,9 @@ cheapest that still looks like glass) and *solid* (also used when Windows is tol
 The live backdrop shows what is behind the *window*, never the glass below in the same window. So a menu, which opens over panels, has a second
 blur between backdrop and tint that takes care of those (`Glass::over`).
 
-The edge of the app island rises around the icon under the pointer (`Glass::bulge`). That is a second piece of glass on top of the edge, in two halves
-that are tied to the same five numbers and to the pointer (`Lens`). It also covers the rim below it.
+The edge of the app island rises around the icon under the pointer (`Glass::bulge`). That is more glass on top of the edge, in two halves
+that are tied to the same five numbers and to the pointer (`Lens`). It also covers the rim below it. Each half is a slope and, near an end of the
+island, the island once more but higher, so that the round end rises as a whole.
 
 ## Movement
 
