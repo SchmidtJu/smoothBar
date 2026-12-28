@@ -664,6 +664,8 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     };
     st.cpu = (0..60).map(|i| 0.25 + 0.2 * (i as f32 * 0.35).sin().abs() + if i % 13 == 0 { 0.25 } else { 0.0 }).collect();
     st.gpu = (0..60).map(|i| 0.6 + 0.27 * (i as f32 * 0.2).sin()).collect();
+    st.cpu_temp = (0..60).map(|i| 0.6 + 0.05 * (i as f32 * 0.15).sin()).collect();
+    st.gpu_temp = (0..60).map(|i| 0.78 + 0.06 * (i as f32 * 0.1).sin()).collect();
     st.traffic = (0..60).map(|i| (6e5 + 5e5 * (i as f32 * 0.3).sin(), 1e5 + 8e4 * (i as f32 * 0.5).cos())).collect();
     st.top = [("explorer", 0.12, 900), ("notepad", 0.06, 420), ("regedit", 0.02, 300), ("write", 0.01, 210), ("hh", 0.01, 120), ("splwow64", 0.0, 80)]
         .iter()

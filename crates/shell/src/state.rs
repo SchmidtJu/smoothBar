@@ -407,6 +407,9 @@ pub struct State {
     pub stats: os::stats::Stats,
     pub cpu: VecDeque<f32>,
     pub gpu: VecDeque<f32>,
+    /// 1 is 100 °C.
+    pub cpu_temp: VecDeque<f32>,
+    pub gpu_temp: VecDeque<f32>,
     pub traffic: VecDeque<(f32, f32)>,
     pub top: Vec<os::stats::Process>,
 
@@ -501,6 +504,8 @@ impl State {
             stats: Default::default(),
             cpu: Default::default(),
             gpu: Default::default(),
+            cpu_temp: Default::default(),
+            gpu_temp: Default::default(),
             traffic: Default::default(),
             top: vec![],
             notes: vec![],

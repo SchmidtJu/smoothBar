@@ -1016,12 +1016,13 @@ impl App {
             Msg::Stats(s, top) => {
                 st.cpu.push_back(s.cpu);
                 st.traffic.push_back((s.down as f32, s.up as f32));
-                while st.cpu.len() > 60 {
-                    st.cpu.pop_front();
-                }
                 st.gpu.extend(s.rtss.gpu);
-                while st.gpu.len() > 60 {
-                    st.gpu.pop_front();
+                st.cpu_temp.extend(s.rtss.cpu_temp.map(|t| t / 100.0));
+                st.gpu_temp.extend(s.rtss.gpu_temp.map(|t| t / 100.0));
+                for past in [&mut st.cpu, &mut st.gpu, &mut st.cpu_temp, &mut st.gpu_temp] {
+                    while past.len() > 60 {
+                        past.pop_front();
+                    }
                 }
                 while st.traffic.len() > 60 {
                     st.traffic.pop_front();

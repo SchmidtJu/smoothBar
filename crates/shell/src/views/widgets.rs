@@ -2,7 +2,6 @@
 use super::bar::*;
 use crate::state::*;
 use crate::ui::*;
-use smooth_core::color::Color;
 use smooth_core::config::{Count, Island, Seat};
 use smooth_core::date::{Date, DAY};
 use smooth_core::i18n::{capital, plural, span, tr, weekday, weekday_short};
@@ -29,9 +28,9 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             (cols * 236.0 + 20.0, (n.div_ceil(4) as f32 * 176.0 + 20.0 + keys).min(max))
         }
         What::Widget(i) => match i {
-            Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
-            Island::Gpu => (340.0, PAD * 2.0 + 30.0 + 80.0),
-            Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
+            Island::Memory => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
+            Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0 + 12.0 + 34.0 + TOP as f32 * 38.0),
+            Island::Gpu | Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) - 10.0 }).min(max).min(620.0)),
             Island::Github => (400.0, 260.0),
@@ -50,13 +49,10 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
 }
 
 fn title(ui: &mut Ui, a: &mut Rect, s: &str, right: &str) {
-    title_in(ui, a, s, right, ui.c.dim);
-}
-fn title_in(ui: &mut Ui, a: &mut Rect, s: &str, right: &str, color: Color) {
     let mut h = a.cut_top(24.0);
     a.cut_top(6.0);
     let w = ui.p.measure(right, 12.5, 400) + 4.0;
-    ui.right(right, h.cut_right(w), 12.5, 400, color);
+    ui.right(right, h.cut_right(w), 12.5, 400, ui.c.dim);
     ui.text(s, h, 15.0, 600, ui.c.text);
 }
 
@@ -86,30 +82,21 @@ pub fn draw(ui: &mut Ui, w: &What) {
             top(ui, a, true);
         }
         Island::Cpu => {
-            curve(ui, &mut a, tr("Processor"), &st.cpu, Some(st.stats.cpu), st.stats.rtss.cpu_temp);
+            title(ui, &mut a, tr("Processor"), "");
+            work(ui, &mut a, (Some(st.stats.cpu), &st.cpu), (st.stats.rtss.cpu_temp, &st.cpu_temp));
+            a.cut_top(12.0);
             top(ui, a, false);
         }
-        Island::Gpu => curve(ui, &mut a, tr("Graphics card"), &st.gpu, st.stats.rtss.gpu, st.stats.rtss.gpu_temp),
+        Island::Gpu => {
+            title(ui, &mut a, tr("Graphics card"), "");
+            work(ui, &mut a, (st.stats.rtss.gpu, &st.gpu), (st.stats.rtss.gpu_temp, &st.gpu_temp));
+        }
         Island::Network => {
             title(ui, &mut a, tr("Network"), if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name });
-            let r = a.cut_top(138.0);
-            a.cut_top(12.0);
-            ui.card(r);
             let peak = st.traffic.iter().flat_map(|t| [t.0, t.1]).fold(64.0 * 1024.0, f32::max);
-            for (k, col) in [(0, c.accent), (1, c.good)] {
-                let mut h: Vec<f32> = st.traffic.iter().map(|t| if k == 0 { t.0 } else { t.1 } / peak).collect();
-                while h.len() < 60 {
-                    h.insert(0, 0.0);
-                }
-                ui.p.chart(r.inset(12.0, 16.0), &h, 2.0, col, k == 0);
-            }
-            ui.right(&speed(peak as f64), rect(r.x, r.y + 5.0, r.w - 10.0, 14.0), 10.5, 400, c.faint);
-            for (r, (l, v, col)) in a.columns(2, 10.0).into_iter().zip([(tr("Download"), st.stats.down, c.accent), (tr("Upload"), st.stats.up, c.good)]) {
-                ui.card(r);
-                ui.p.circle(r.x + 17.0, r.y + 21.0, 4.0, col);
-                ui.text(l, rect(r.x + 28.0, r.y + 11.0, r.w - 34.0, 18.0), 12.0, 400, c.dim);
-                ui.text(&speed(v), rect(r.x + 14.0, r.y + 31.0, r.w - 20.0, 22.0), 15.0, 600, c.text);
-            }
+            let past = |of: fn(&(f32, f32)) -> f32| last(&st.traffic.iter().map(|t| of(t) / peak).collect(), 60);
+            let lines = [(tr("Download"), speed(st.stats.down), past(|t| t.0)), (tr("Upload"), speed(st.stats.up), past(|t| t.1))];
+            curves(ui, &mut a, &speed(peak as f64), &lines);
         }
         Island::Disk => {
             title(ui, &mut a, tr("Disks"), "");
@@ -162,17 +149,31 @@ pub fn draw(ui: &mut Ui, w: &What) {
     }
 }
 
-/// A load and how it came about.
-fn curve(ui: &mut Ui, a: &mut Rect, name: &str, past: &VecDeque<f32>, v: Option<f32>, celsius: Option<f32>) {
-    let (st, c) = (ui.st, ui.c);
-    let heat = celsius.map_or(String::new(), |t| degrees(st, t));
-    title_in(ui, a, name, &heat, load_color(&c, celsius.unwrap_or_default() / 100.0));
-    let mut r = a.cut_top(80.0);
+/// How hard something works and, where that is known, how warm that makes it.
+fn work(ui: &mut Ui, a: &mut Rect, (load, past): (Option<f32>, &VecDeque<f32>), (celsius, heat): (Option<f32>, &VecDeque<f32>)) {
+    let mut lines = vec![(tr("Load"), load_text(load), last(past, 60))];
+    if let Some(t) = celsius {
+        lines.push((tr("Temperature"), degrees(ui.st, t), last(heat, 60)));
+    }
+    curves(ui, a, "", &lines);
+}
+/// Up to two things over time in one chart, and below it what each is now. `top`: what the upper edge stands for.
+fn curves(ui: &mut Ui, a: &mut Rect, top: &str, lines: &[(&str, String, Vec<f32>)]) {
+    let c = ui.c;
+    let colors = [c.accent, c.good];
+    let r = a.cut_top(138.0);
     a.cut_top(12.0);
     ui.card(r);
-    r = r.inset(14.0, 12.0);
-    ui.text(&load_text(v), r.cut_left(86.0), 26.0, 600, c.text);
-    ui.p.chart(r, &last(past, 60), 2.0, load_color(&c, v.unwrap_or(0.0)), true);
+    for (k, (line, col)) in lines.iter().zip(colors).enumerate() {
+        ui.p.chart(r.inset(12.0, 16.0), &line.2, 2.0, col, k == 0);
+    }
+    ui.right(top, rect(r.x, r.y + 5.0, r.w - 10.0, 14.0), 10.5, 400, c.faint);
+    for (r, ((name, now, _), col)) in a.cut_top(66.0).columns(lines.len(), 10.0).into_iter().zip(lines.iter().zip(colors)) {
+        ui.card(r);
+        ui.p.circle(r.x + 17.0, r.y + 21.0, 4.0, col);
+        ui.text(name, rect(r.x + 28.0, r.y + 11.0, r.w - 34.0, 18.0), 12.0, 400, c.dim);
+        ui.text(now, rect(r.x + 14.0, r.y + 31.0, r.w - 20.0, 22.0), 15.0, 600, c.text);
+    }
 }
 
 fn big(ui: &mut Ui, a: &mut Rect, v: f32, what: &str) {
