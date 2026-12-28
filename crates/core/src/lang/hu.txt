@@ -321,6 +321,7 @@ Without it, the clock shows what is new. Music has an island of its own: Media =
 Magnify icons = Ikonok nagyítása
 Size while pointing = Méret rámutatáskor
 Icons beside it grow too = A szomszédos ikonok is nőnek
+The island bulges around it = A sziget kidomborodik körülötte
 Middle-click to close an app = Alkalmazás bezárása középső kattintással
 Closes all its windows instead of opening a new one = Minden ablakát bezárja új megnyitása helyett
 App icon size = Alkalmazásikonok mérete

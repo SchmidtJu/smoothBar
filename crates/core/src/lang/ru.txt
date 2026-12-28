@@ -320,6 +320,7 @@ Without it, the clock shows what is new. Music has an island of its own: Media =
 Magnify icons = Увеличивать значки
 Size while pointing = Размер при наведении
 Icons beside it grow too = Увеличивать и соседние значки
+The island bulges around it = Остров выгибается вокруг значка
 Middle-click to close an app = Закрывать средней кнопкой мыши
 Closes all its windows instead of opening a new one = Закрывает все окна вместо открытия нового
 App icon size = Размер значков приложений

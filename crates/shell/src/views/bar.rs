@@ -2,7 +2,7 @@
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
-use smooth_compose::Align;
+use smooth_compose::{Align, Bulge};
 use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Ai, Count, Detail, DiskShows, Island};
@@ -110,6 +110,13 @@ pub fn reach(st: &State) -> f32 {
 pub fn ends(st: &State) -> f32 {
     let b = &st.cfg.bar;
     ((13.0 - b.app_gap / 2.0).max(5.0) + (b.apps_height - H) / 2.0).max(0.0)
+}
+/// How the edge of the app island rises around the app under the pointer: as far as that one grows, so it keeps its margin.
+pub fn bulge(st: &State) -> Bulge {
+    let slot = slot(st);
+    let radius = super::radius(&What::Island(Island::Apps), rest_height(st, Island::Apps));
+    // The last bit of a round corner is as good as straight.
+    Bulge { rise: crate::layout::rise(st), half: 2.0 * slot, first: ends(st) + slot / 2.0, corner: 0.7 * radius }
 }
 pub fn draw(ui: &mut Ui, i: Island) {
     let (st, ctx, c) = (ui.st, ui.ctx, ui.c);

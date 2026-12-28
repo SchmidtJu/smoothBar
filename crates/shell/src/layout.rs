@@ -347,13 +347,22 @@ mod tests {
             st.cfg.bar.edge = edge;
             let y = if edge == Edge::Bottom { ctx.h - MARGIN - bar::PILL_H / 2.0 } else { MARGIN + bar::PILL_H / 2.0 };
             let from = rect(900.0, y - 17.0, 38.0, 34.0);
-            for r in [popover(&st, ctx, from, (640.0, 500.0)), above(&st, ctx, from, (80.0, 30.0), 9.0 + rise(&st)), above(&st, ctx, from, (58.0, 200.0), rise(&st).max(10.0))] {
+            for r in [popover(&st, ctx, from, (640.0, 500.0)), above(&st, ctx, from, (80.0, 30.0), 9.0 + rise(&st)), above(&st, ctx, from, (58.0, 200.0), (rise(&st) + 9.0).max(10.0))] {
                 let near = if edge == Edge::Bottom { ctx.h - r.bottom() } else { r.y };
                 assert!(near >= reach, "{r:?} at {edge:?}: {near} < {reach}");
             }
         }
         st.cfg.bar.magnify = false;
         assert_eq!(rise(&st), 0.0);
+    }
+    #[test]
+    fn the_bulge_has_room_beside_the_round_ends() {
+        let (_, mut st) = screen(1920.0, 1080.0);
+        for b in sizes(&mut st) {
+            st.cfg.bar = b;
+            let bulge = bar::bulge(&st);
+            assert!(bulge.first - bulge.corner > 4.0 && bulge.half > bulge.first - bulge.corner, "{bulge:?}");
+        }
     }
     /// The smallest, the usual and the largest sizes, and those that go together worst.
     fn sizes(st: &mut State) -> Vec<smooth_core::config::Bar> {

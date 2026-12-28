@@ -11,6 +11,8 @@ those who use Smooth: what they will notice, in plain words.
   A click on the folder slides a column with its apps out of the bar, and it slides back when the pointer moves away.
   Drag the apps in it to put them in order.
 - You choose how large an app icon gets under the pointer, up to twice its size: Settings → Bar → Apps → "Size while pointing".
+- The edge of the app island bulges around the icon under the pointer. To keep it straight, turn off "The island bulges around it" under
+  Settings → Bar → Apps.
 - You choose how high the islands are, how far the apps stand apart, and how large the icons and texts on the other islands are:
   Settings → Bar → Islands and Apps.
 - An island for the graphics card shows its load and temperature: Settings → Bar → Islands → Graphics card. The processor island shows

@@ -5,10 +5,11 @@ pub mod gfx;
 pub mod glass;
 pub mod painter;
 pub mod parts;
+mod path;
 pub mod play;
 pub mod thumbs;
 
 pub use gfx::{Gfx, Layer};
-pub use glass::{Backdrop, Glass, GlassStyle, Shape};
+pub use glass::{Backdrop, Bulge, Glass, GlassStyle, Shape};
 pub use painter::{Align, Bitmap, Painter, TextStyle};
 pub use thumbs::Thumbs;

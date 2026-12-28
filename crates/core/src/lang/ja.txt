@@ -323,6 +323,7 @@ Without it, the clock shows what is new. Music has an island of its own: Media =
 Magnify icons = アイコンを拡大する
 Size while pointing = ポイント時のサイズ
 Icons beside it grow too = 隣のアイコンも拡大
+The island bulges around it = アイランドの縁もふくらむ
 Middle-click to close an app = 中クリックでアプリを閉じる
 Closes all its windows instead of opening a new one = 新しいウィンドウを開く代わりに、すべてのウィンドウを閉じる
 App icon size = アプリアイコンのサイズ

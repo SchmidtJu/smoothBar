@@ -2215,6 +2215,8 @@ impl App {
             || was.bar.magnify != now.bar.magnify
             || was.bar.magnify_percent != now.bar.magnify_percent
             || was.bar.magnify_beside != now.bar.magnify_beside
+            || was.bar.bulge != now.bar.bulge
+            || was.bar.apps_height != now.bar.apps_height
             || was.bar.icon_size != now.bar.icon_size
             || was.bar.app_gap != now.bar.app_gap
         {

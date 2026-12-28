@@ -320,6 +320,7 @@ Without it, the clock shows what is new. Music has an island of its own: Media =
 Magnify icons = Ingrandisci icone
 Size while pointing = Dimensione al passaggio
 Icons beside it grow too = Ingrandisci anche le icone vicine
+The island bulges around it = L’isola si incurva intorno
 Middle-click to close an app = Clic centrale per chiudere un'app
 Closes all its windows instead of opening a new one = Chiude tutte le sue finestre invece di aprirne una nuova
 App icon size = Dimensione icone app

@@ -412,10 +412,10 @@ impl Overlay {
 
         // What floats: at most one popover, one sheet, one menu, one tooltip.
         let floating = |p: &Option<Panel>, sheet: bool| p.clone().filter(|p| grown.is_none() && in_the_middle(&p.what) == sheet);
-        // Magnified apps reach above the bar.
+        // Magnified apps reach above the bar, and the edge of the island above them.
         let apps = places.iter().find(|i| i.0 == Island::Apps).map(|i| i.1);
         let rise = |p: &Panel| if apps.is_some_and(|a| a.contains(p.from.cx(), p.from.cy())) { layout::rise(st) } else { 0.0 };
-        let folder = panel.as_ref().filter(|p| matches!(p.what, What::Folder(_))).map(|p| layout::above(st, cx.ctx, p.from, views::size(st, &sh, cx.ctx, &p.what), rise(p).max(10.0)));
+        let folder = panel.as_ref().filter(|p| matches!(p.what, What::Folder(_))).map(|p| layout::above(st, cx.ctx, p.from, views::size(st, &sh, cx.ctx, &p.what), (rise(p) + 9.0).max(10.0)));
         let rect_of = |p: &Panel| {
             let s = views::size(st, &sh, cx.ctx, &p.what);
             match &p.what {
@@ -425,7 +425,7 @@ impl Overlay {
                 What::Tip(_) if folder.is_some_and(|f| f.contains(p.from.cx(), p.from.cy())) => layout::beside(cx.ctx, p.from, s),
                 What::Tip(_) => layout::above(st, cx.ctx, p.from, s, 9.0 + rise(p)),
                 w if panel_owner(w).is_some() => layout::popover(st, cx.ctx, p.from, s),
-                _ => layout::above(st, cx.ctx, p.from, s, rise(p).max(10.0)),
+                _ => layout::above(st, cx.ctx, p.from, s, (rise(p) + 9.0).max(10.0)),
             }
         };
         // A folder put away: nothing but a line at the bar.

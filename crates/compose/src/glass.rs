@@ -4,6 +4,8 @@
 //! compositor, and everything else is an expression of them, so no part can lag behind another.
 use crate::effect::Effect;
 use crate::gfx::Gfx;
+use crate::parts::Lens;
+use crate::path::path;
 use smooth_motion::{Animated, Spring};
 use smooth_shapes::color::{Color, Palette};
 use smooth_shapes::{rect, Rect};
@@ -13,6 +15,7 @@ use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Foundation::{IReference, PropertyValue, TimeSpan};
 use windows::Graphics::Effects::IGraphicsEffectSource;
+use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::UI::Composition::*;
 use windows_numerics::{Vector2, Vector3};
 
@@ -86,6 +89,17 @@ pub struct Shape {
     pub radius: f32,
 }
 
+/// How the edge of the glass rises around the pointer, in physical pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bulge {
+    pub rise: f32,
+    /// From its middle to where the edge is flat again.
+    pub half: f32,
+    /// How close its middle comes to either end of the glass, and how close all of it does.
+    pub first: f32,
+    pub corner: f32,
+}
+
 pub struct Glass {
     gfx: Rc<Gfx>,
     pub root: ContainerVisual,
@@ -106,6 +120,8 @@ pub struct Glass {
     fade_until: Cell<Option<Instant>>,
     /// Blurs what other glass of the same window shows underneath.
     frost: RefCell<Option<SpriteVisual>>,
+    /// The numbers stay with it: animations end with the last hold on what they move.
+    bulge: RefCell<Option<(ContainerVisual, CompositionPropertySet)>>,
 }
 
 const NAMES: [&HSTRING; 5] = [h!("px"), h!("py"), h!("w"), h!("h"), h!("r")];
@@ -181,6 +197,7 @@ impl Glass {
             lifted: Cell::new(0.0),
             fade_until: Cell::new(None),
             frost: RefCell::new(None),
+            bulge: RefCell::new(None),
         })
     }
 
@@ -258,6 +275,108 @@ impl Glass {
         let r = s.shadow_reach;
         self.shadow.StartAnimation(h!("Offset"), &expr(&HSTRING::from(format!("Vector3(g.px - g.w * g.ax - {r}, g.py - g.h * g.ay - {r} + {}, 0)", (r * 0.18).round())))?)?;
         self.shadow.StartAnimation(h!("Size"), &expr(&HSTRING::from(format!("Vector2(g.w + {}, g.h + {})", r * 2.0, r * 2.0)))?)
+    }
+
+    /// Let the edge away from the resting point rise around the pointer, or stay straight with `None`.
+    /// It is another piece of glass on that edge, which also covers the rim there. Call it after `style`.
+    pub fn bulge(&self, s: &GlassStyle, p: &Palette, lens: &Lens, b: Option<Bulge>) -> Result<()> {
+        if let Some((old, _)) = self.bulge.take() {
+            self.root.Children()?.Remove(&old)?;
+        }
+        let Some(Bulge { rise, half, first, corner }) = b else { return Ok(()) };
+        let c = &self.gfx.compositor;
+        let up = self.anchor.get().1 > 0.5;
+        // Which way it rises, and the edge it rises from: one pixel further in, to cover the rim.
+        let dir = if up { -1.0 } else { 1.0 };
+        let tall = rise + 1.0;
+
+        let props = c.CreatePropertySet()?;
+        let set = |name: &HSTRING, e: String| -> Result<()> {
+            props.InsertScalar(name, 0.0)?;
+            let x = self.expr(&HSTRING::from(e))?;
+            x.SetReferenceParameter(h!("l"), &lens.props)?;
+            props.StartAnimation(name, &x)
+        };
+        // Whole pixels, or a seam shows between the two sides.
+        let x = format!("Round(g.px - g.w * g.ax + Clamp(l.x, {first}, Max({first}, g.w - {first})))");
+        let room = |e: &str| format!("Clamp({e} - {corner}, 1, {half})");
+        let (before, after) = (room(&format!("{x} - (g.px - g.w * g.ax)")), room(&format!("g.px + g.w * (1 - g.ax) - {x}")));
+        // Near an end it gets lower and narrower on both sides, or it would lean over the round corner.
+        let (left, right) = (format!("Min({before}, 3 * {after})"), format!("Min({after}, 3 * {before})"));
+        set(h!("high"), format!("Min({rise}, 0.6 * Min({before}, {after})) * l.k"))?;
+        set(h!("x"), x)?;
+        set(h!("y"), if up { "g.py - g.h * g.ay + 1".into() } else { "g.py + g.h * (1 - g.ay) - 1".into() })?;
+        set(h!("left"), left)?;
+        set(h!("right"), right)?;
+        let expr = |e: String| -> Result<ExpressionAnimation> {
+            let x = c.CreateExpressionAnimationWithExpression(&HSTRING::from(e))?;
+            x.SetReferenceParameter(h!("b"), &props)?;
+            Ok(x)
+        };
+
+        let overlay = self.rim.Size()?;
+        let root = c.CreateContainerVisual()?;
+        root.SetSize(overlay)?;
+        let cut = c.CreateInsetClip()?;
+        if up {
+            cut.StartAnimation(h!("BottomInset"), &expr(format!("{} - b.y", overlay.Y))?)?;
+        } else {
+            cut.StartAnimation(h!("TopInset"), &expr("b.y".into())?)?;
+        }
+        root.SetClip(&cut)?;
+        let (tint, rim) = if up { (p.tint.0, p.rim) } else { (p.tint.1, p.rim.alpha(p.rim.a * 0.3)) };
+        let (tint, rim) = (c.CreateColorBrushWithColor(ui_color(tint))?, c.CreateColorBrushWithColor(ui_color(rim))?);
+        for (side, reach) in [(-1.0, "b.left"), (1.0, "b.right")] {
+            // As large as it gets: a path that is scaled up would show its corners.
+            let at = |x: f32, y: f32| Vector2 { X: x * half * side, Y: y * tall * dir };
+            let curve = D2D1_BEZIER_SEGMENT { point1: at(0.5, 1.0), point2: at(0.5, 0.0), point3: at(1.0, 0.0) };
+            let area = path(&self.gfx, |s| unsafe {
+                s.BeginFigure(at(0.0, 0.0), D2D1_FIGURE_BEGIN_FILLED);
+                s.AddLine(at(0.0, 1.0));
+                s.AddBezier(&curve);
+                s.EndFigure(D2D1_FIGURE_END_CLOSED);
+            })?;
+            let line = path(&self.gfx, |s| unsafe {
+                s.BeginFigure(at(0.0, 1.0), D2D1_FIGURE_BEGIN_HOLLOW);
+                s.AddBezier(&curve);
+                s.EndFigure(D2D1_FIGURE_END_OPEN);
+            })?;
+            let size = expr(format!("Vector2({reach} / {half}, (b.high + Min(b.high, 1)) / {tall})"))?;
+
+            let clip = c.CreateGeometricClipWithGeometry(&area)?;
+            clip.StartAnimation(h!("Offset"), &expr("Vector2(b.x, b.y)".into())?)?;
+            clip.StartAnimation(h!("Scale"), &size)?;
+            let body = c.CreateContainerVisual()?;
+            body.SetSize(overlay)?;
+            body.SetClip(&clip)?;
+            let place = expr(format!("Vector3(b.x - {}, b.y - {}, 0)", if side < 0.0 { half } else { 0.0 }, if up { tall } else { 0.0 }))?;
+            for (brush, whole) in [(self.backdrop.Brush()?, matches!(s.backdrop, Backdrop::Wallpaper(_))), (tint.cast()?, false)] {
+                let v = c.CreateSpriteVisual()?;
+                v.SetBrush(&brush)?;
+                if whole {
+                    v.SetSize(overlay)?;
+                } else {
+                    v.SetSize(Vector2 { X: half, Y: tall })?;
+                    v.StartAnimation(h!("Offset"), &place)?;
+                }
+                body.Children()?.InsertAtTop(&v)?;
+            }
+            root.Children()?.InsertAtTop(&body)?;
+
+            let edge = c.CreateShapeVisual()?;
+            edge.SetSize(overlay)?;
+            let shape = c.CreateSpriteShapeWithGeometry(&line)?;
+            shape.SetStrokeThickness(1.0)?;
+            shape.SetIsStrokeNonScaling(true)?;
+            shape.SetStrokeBrush(&rim)?;
+            shape.StartAnimation(h!("Offset"), &expr(format!("Vector2(b.x, b.y - {})", dir * 0.5))?)?;
+            shape.StartAnimation(h!("Scale"), &size)?;
+            edge.Shapes()?.Append(&shape)?;
+            root.Children()?.InsertAtTop(&edge)?;
+        }
+        self.root.Children()?.InsertAbove(&root, &self.rim)?;
+        self.bulge.replace(Some((root, props)));
+        Ok(())
     }
 
     pub fn resize_overlay(&self, w: f32, h: f32) -> Result<()> {

@@ -51,6 +51,9 @@ cheapest that still looks like glass) and *solid* (also used when Windows is tol
 The live backdrop shows what is behind the *window*, never the glass below in the same window. So a menu, which opens over panels, has a second
 blur between backdrop and tint that takes care of those (`Glass::over`).
 
+The edge of the app island rises around the icon under the pointer (`Glass::bulge`). That is a second piece of glass on top of the edge, in two halves
+that are tied to the same five numbers and to the pointer (`Lens`). It also covers the rim below it.
+
 ## Movement
 
 `motion` describes springs by angular frequency and damping, and keeps an exact model of each one that runs. When a movement is

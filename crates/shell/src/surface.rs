@@ -6,9 +6,9 @@ use crate::views;
 use smooth_compose::glass::{fade, go, scale, zoom};
 use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Marquee, Wave};
 use smooth_compose::play;
-use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
+use smooth_compose::{Bulge, Gfx, Glass, GlassStyle, Layer, Shape};
 use smooth_core::color::Color;
-use smooth_core::config::Edge;
+use smooth_core::config::{Edge, Island};
 use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Spring};
 use std::collections::{BTreeMap, HashMap};
@@ -813,8 +813,15 @@ impl Surface {
         glass.set_anchor(anchor.0, anchor.1)?;
         let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
         s.glass.move_to(s.shape(cx, r), None)?;
+        s.bulge(cx, style)?;
         s.page.paint(cx, &s.glass, what, r, false)?;
         Ok(s)
+    }
+    fn bulge(&self, cx: &Cx, style: &GlassStyle) -> Result<()> {
+        let (bar, k) = (&cx.st.cfg.bar, cx.scale);
+        let on = self.what == What::Island(Island::Apps) && bar.magnify && bar.bulge && !cx.motion.reduced;
+        let b = on.then(|| views::bar::bulge(cx.st)).map(|b| Bulge { rise: b.rise * k, half: b.half * k, first: b.first * k, corner: b.corner * k });
+        self.glass.bulge(style, &cx.st.pal, cx.lens, b)
     }
     fn shape(&self, cx: &Cx, r: Rect) -> Shape {
         Shape { rect: px(r, cx.scale), radius: views::radius(&self.what, r.h) * cx.scale }
@@ -871,6 +878,7 @@ impl Surface {
     /// Colours or sizes changed: start over, without a transition.
     pub fn redo(&mut self, cx: &Cx, style: &GlassStyle) -> Result<()> {
         self.glass.style(style, &cx.st.pal)?;
+        self.bulge(cx, style)?;
         for (p, _) in self.old.drain(..) {
             p.remove(&self.glass);
         }

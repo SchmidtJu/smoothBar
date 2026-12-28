@@ -323,6 +323,7 @@ Without it, the clock shows what is new. Music has an island of its own: Media =
 Magnify icons = 放大圖示
 Size while pointing = 指向時的大小
 Icons beside it grow too = 同時放大旁邊的圖示
+The island bulges around it = 島的邊緣隨之隆起
 Middle-click to close an app = 按滑鼠中鍵關閉應用程式
 Closes all its windows instead of opening a new one = 關閉該應用程式的所有視窗，而不是開啟新視窗
 App icon size = 應用程式圖示大小
