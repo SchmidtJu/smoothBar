@@ -26,7 +26,13 @@ pub fn bulge(st: &State) -> Option<Bulge> {
     let b = &st.cfg.bar;
     let rise = (b.icon_size * (magnified(st) - 1.0) / 2.0).round();
     // The last bit of a round corner is as good as straight.
-    (b.magnify && b.bulge).then_some(Bulge { column: true, rise, half: 2.0 * CELL, first: PAD + CELL / 2.0, corner: 0.7 * super::radius(&What::Folder(String::new()), 0.0) })
+    (b.magnify && b.bulge).then_some(Bulge {
+        column: true,
+        rise,
+        half: super::bar::slope(st, CELL, b.icon_size * magnified(st)),
+        first: PAD + CELL / 2.0,
+        corner: 0.7 * super::radius(&What::Folder(String::new()), 0.0),
+    })
 }
 fn total(st: &State, id: &str) -> f32 {
     apps(st, id).len().max(1) as f32 * CELL + 2.0 * PAD

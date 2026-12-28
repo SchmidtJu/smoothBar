@@ -426,7 +426,7 @@ impl Glass {
                 let foot = if up { format!("(b.top - {end} + {IN})") } else { format!("(b.top + {thick} + {end} - {IN})") };
                 // As large as it gets: a path that is scaled up would show its corners.
                 let at = |x: f32, y: f32| turn(x * half * side, y * tall * dir);
-                let curve = D2D1_BEZIER_SEGMENT { point1: at(0.5, 1.0), point2: at(0.5, 0.0), point3: at(1.0, 0.0) };
+                let curve = D2D1_BEZIER_SEGMENT { point1: at(0.6, 1.0), point2: at(0.4, 0.0), point3: at(1.0, 0.0) };
                 let area = path(&self.gfx, |s| unsafe {
                     s.BeginFigure(at(0.0, 0.0), D2D1_FIGURE_BEGIN_FILLED);
                     s.AddLine(at(0.0, 1.0));
