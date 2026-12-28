@@ -274,7 +274,7 @@ impl Caret {
     }
 }
 
-/// How far the pointer reaches: icons near it grow. One per bar.
+/// How far the pointer reaches: icons near it grow. One per bar, and one per page for its list.
 pub struct Lens {
     pub props: CompositionPropertySet,
 }
@@ -285,10 +285,11 @@ impl Lens {
         props.InsertScalar(h!("k"), 0.0)?;
         Ok(Lens { props })
     }
-    /// Let a visual centred at `x` (in the lens' coordinates) grow up to `max` times.
-    pub fn attach(&self, v: &Visual, reach: f32, max: f32) -> Result<()> {
+    /// Let a visual centred at `x` (in the lens' coordinates) grow up to `max` times. In a `column` that is how far down it is.
+    pub fn attach(&self, v: &Visual, column: bool, reach: f32, max: f32) -> Result<()> {
         let c = v.Compositor()?;
-        let near = "Max(0, 1 - Abs(this.Target.Offset.X + this.Target.Size.X / 2 - l.x) / r)";
+        let axis = if column { "Y" } else { "X" };
+        let near = format!("Max(0, 1 - Abs(this.Target.Offset.{axis} + this.Target.Size.{axis} / 2 - l.x) / r)");
         let e = c.CreateExpressionAnimationWithExpression(&HSTRING::from(format!("Vector3(1 + l.k * m * {near} * {near} * (3 - 2 * {near}), 1 + l.k * m * {near} * {near} * (3 - 2 * {near}), 1)")))?;
         e.SetReferenceParameter(h!("l"), &self.props)?;
         e.SetScalarParameter(h!("r"), reach)?;
@@ -305,5 +306,23 @@ impl Lens {
         a.InsertKeyFrame(1.0, k)?;
         a.SetDuration(span(time.max(Duration::from_millis(1))))?;
         self.props.StartAnimation(h!("k"), &a)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::System::WinRT::*;
+    /// The compositor refuses an expression it cannot read.
+    #[test]
+    fn a_lens_works_along_a_row_and_down_a_column() {
+        let queue = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
+        let _queue = unsafe { CreateDispatcherQueueController(queue) }.unwrap();
+        let gfx = Gfx::new().unwrap();
+        let lens = Lens::new(&gfx).unwrap();
+        for column in [false, true] {
+            let v: Visual = gfx.compositor.CreateContainerVisual().unwrap().cast().unwrap();
+            lens.attach(&v, column, 44.0, 1.4).unwrap();
+        }
     }
 }

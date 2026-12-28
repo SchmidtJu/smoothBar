@@ -731,20 +731,28 @@ impl Overlay {
         bar.page.out.spots.iter().find(|s| act(&s.act)).map(|s| s.r.offset(bar.rect.x, bar.rect.y))
     }
 
-    /// The pointer is over the apps, at `x` in units of the interface, or no longer there.
-    pub fn magnify(&self, x: Option<f32>, motion: Motion) {
-        let _ = match x {
-            Some(x) => {
-                let left = self.island(Island::Apps).map_or(0.0, |r| r.x);
-                self.lens.follow((x - left) * self.scale)
-            }
-            None => Ok(()),
+    /// What makes the icons of a surface grow, and where in it a point is: the apps on the bar and those in a folder have one.
+    fn lens(&self, slot: Slot, (x, y): (f32, f32)) -> Option<(&Lens, f32)> {
+        let s = self.surface(slot)?;
+        match slot {
+            Slot::Bar(Island::Apps) => Some((&self.lens, x - s.rect.x)),
+            Slot::Pop if matches!(s.what, What::Folder(_)) => s.page.list_lens(y - s.rect.y),
+            _ => None,
         }
-        .and_then(|_| self.lens.strength(x.is_some() as u8 as f32, motion.popover()));
     }
-    pub fn lens_to(&self, x: f32) {
-        let left = self.island(Island::Apps).map_or(0.0, |r| r.x);
-        let _ = self.lens.follow((x - left) * self.scale);
+    /// The pointer has come to a surface, or is no longer there.
+    pub fn magnify(&self, slot: Slot, at: Option<(f32, f32)>, motion: Motion) {
+        if let Some(at) = at {
+            self.lens_to(slot, at);
+        }
+        if let Some((lens, _)) = self.lens(slot, (0.0, 0.0)) {
+            let _ = lens.strength(at.is_some() as u8 as f32, motion.popover());
+        }
+    }
+    pub fn lens_to(&self, slot: Slot, at: (f32, f32)) {
+        if let Some((lens, x)) = self.lens(slot, at) {
+            let _ = lens.follow(x * self.scale);
+        }
     }
 
     pub fn levels(&self, v: &[f32; 5], time: Duration) {

@@ -248,6 +248,8 @@ pub struct Page {
     wave: Option<(Rect, Color, Wave)>,
     marquee: Option<(Rect, String, Marquee)>,
     sprites: HashMap<String, Live>,
+    /// Pictures in the list grow under the pointer.
+    lens: Lens,
     /// On their way out: from where to take them, and when.
     gone: Vec<(ContainerVisual, Visual, Instant)>,
     turned: bool,
@@ -277,6 +279,7 @@ impl Page {
             wave: None,
             marquee: None,
             sprites: HashMap::new(),
+            lens: Lens::new(cx.gfx)?,
             gone: vec![],
             turned: false,
             held: None,
@@ -449,9 +452,9 @@ impl Page {
     fn sprites(&mut self, cx: &Cx) -> Result<()> {
         let k = cx.scale;
         // Those of a list scroll with it and are cut off where it ends.
-        let (host, list) = match self.body.as_ref().filter(|b| !b.out.sprites.is_empty()) {
-            Some(b) => (b.scroller.clone(), b.out.sprites.clone()),
-            None => (self.above.clone(), self.out.sprites.clone()),
+        let (host, list, column) = match self.body.as_ref().filter(|b| !b.out.sprites.is_empty()) {
+            Some(b) => (b.scroller.clone(), b.out.sprites.clone(), Some(b.area.w)),
+            None => (self.above.clone(), self.out.sprites.clone(), None),
         };
         let kids = host.Children()?;
         let first = self.sprites.is_empty();
@@ -501,9 +504,15 @@ impl Page {
                         l.visual.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: ground, Z: 0.0 })?;
                     }
                     if fresh && s.magnify {
-                        holder.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: self.ground(cx, r.h), Z: 0.0 })?;
+                        let ground = if column.is_some() { r.h / 2.0 } else { self.ground(cx, r.h) };
+                        holder.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: ground, Z: 0.0 })?;
                         if cx.st.cfg.bar.magnify && !cx.motion.reduced {
-                            cx.lens.attach(&holder.cast()?, views::bar::reach(cx.st) * k, cx.st.cfg.bar.magnify_percent as f32 / 100.0)?;
+                            let (v, max) = (holder.cast()?, cx.st.cfg.bar.magnify_percent as f32 / 100.0);
+                            match column {
+                                // No wider than the list, which cuts it off.
+                                Some(w) => self.lens.attach(&v, true, views::folder::reach(cx.st) * k, max.min(w / s.r.w))?,
+                                None => cx.lens.attach(&v, false, views::bar::reach(cx.st) * k, max)?,
+                            }
                         }
                     }
                     if self.held.as_deref() != Some(&s.key) {
@@ -532,6 +541,10 @@ impl Page {
             self.gone.push((host.clone(), v, Instant::now() + out));
         }
         Ok(())
+    }
+    /// The lens of the list, and where in it a point of the page is.
+    pub fn list_lens(&self, y: f32) -> Option<(&Lens, f32)> {
+        self.body.as_ref().map(|b| (&self.lens, y - b.area.y + b.scroll))
     }
     /// Put a held sprite under the pointer.
     pub fn carry(&self, key: &str, x: f32, k: f32) -> Result<()> {
