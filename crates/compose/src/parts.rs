@@ -274,7 +274,8 @@ impl Caret {
     }
 }
 
-/// How far the pointer reaches: icons near it grow. One per bar, and one per page for its list.
+/// How far the pointer reaches: icons near it grow. One per bar, and one per panel for its list.
+#[derive(Clone)]
 pub struct Lens {
     pub props: CompositionPropertySet,
 }
@@ -283,6 +284,7 @@ impl Lens {
         let props = gfx.compositor.CreatePropertySet()?;
         props.InsertScalar(h!("x"), 0.0)?;
         props.InsertScalar(h!("k"), 0.0)?;
+        props.InsertScalar(h!("s"), 0.0)?;
         Ok(Lens { props })
     }
     /// Let a visual centred at `x` (in the lens' coordinates) grow up to `max` times. In a `column` that is how far down it is.
@@ -296,7 +298,9 @@ impl Lens {
         e.SetScalarParameter(h!("m"), max - 1.0)?;
         v.StartAnimation(h!("Scale"), &e)
     }
-    pub fn follow(&self, x: f32) -> Result<()> {
+    /// `scroll`: how much of the list is above the glass it is on.
+    pub fn follow(&self, x: f32, scroll: f32) -> Result<()> {
+        self.props.InsertScalar(h!("s"), scroll)?;
         self.props.InsertScalar(h!("x"), x)
     }
     /// 1 while the pointer is over the bar, 0 otherwise.
@@ -312,6 +316,8 @@ impl Lens {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::glass::{Backdrop, Bulge, Glass, GlassStyle};
+    use smooth_shapes::color::Palette;
     use windows::Win32::System::WinRT::*;
     /// The compositor refuses an expression it cannot read.
     #[test]
@@ -320,9 +326,12 @@ mod tests {
         let _queue = unsafe { CreateDispatcherQueueController(queue) }.unwrap();
         let gfx = Gfx::new().unwrap();
         let lens = Lens::new(&gfx).unwrap();
+        let (glass, pal) = (Glass::new(&gfx, (800.0, 600.0)).unwrap(), Palette::new(true, Color::WHITE, 0.7));
+        glass.style(&GlassStyle::new(&gfx, Backdrop::Solid, 1.0, 1.0).unwrap(), &pal).unwrap();
         for column in [false, true] {
             let v: Visual = gfx.compositor.CreateContainerVisual().unwrap().cast().unwrap();
             lens.attach(&v, column, 44.0, 1.4).unwrap();
+            glass.bulge(&pal, &lens, Some(Bulge { column, rise: 9.0, half: 88.0, first: 29.0, corner: 17.0 })).unwrap();
         }
     }
 }

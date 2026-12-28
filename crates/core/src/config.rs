@@ -257,7 +257,7 @@ pub struct Bar {
     pub magnify_percent: u32,
     /// The icons beside it grow as well, less the further away they are.
     pub magnify_beside: bool,
-    /// The edge of the island rises around the icon under the pointer.
+    /// The edge of the island rises around the icon under the pointer, and so do both sides of a folder.
     pub bulge: bool,
     pub middle_click_closes: bool,
     pub labels: bool,

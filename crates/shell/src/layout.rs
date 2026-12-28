@@ -360,8 +360,9 @@ mod tests {
         let (_, mut st) = screen(1920.0, 1080.0);
         for b in sizes(&mut st) {
             st.cfg.bar = b;
-            let bulge = bar::bulge(&st);
-            assert!(bulge.first - bulge.corner > 4.0 && bulge.half > bulge.first - bulge.corner, "{bulge:?}");
+            for bulge in [bar::bulge(&st), crate::views::folder::bulge(&st).unwrap()] {
+                assert!(bulge.first - bulge.corner > 4.0 && bulge.half > bulge.first - bulge.corner && bulge.rise >= 0.0, "{bulge:?}");
+            }
         }
     }
     /// The smallest, the usual and the largest sizes, and those that go together worst.

@@ -1,6 +1,7 @@
 //! A folder of the bar: a column of its apps, and the field for its name.
 use crate::state::*;
 use crate::ui::*;
+use smooth_compose::Bulge;
 use smooth_core::i18n::{plural, tr};
 use smooth_core::rect;
 
@@ -14,6 +15,18 @@ fn apps<'a>(st: &'a State, id: &str) -> &'a [String] {
 /// How far from the pointer icons still grow, as among the apps on the bar.
 pub fn reach(st: &State) -> f32 {
     CELL * if st.cfg.bar.magnify_beside { 2.2 } else { 1.0 }
+}
+/// How large an icon gets: no wider than the list, which cuts it off.
+pub fn magnified(st: &State) -> f32 {
+    let b = &st.cfg.bar;
+    (b.magnify_percent as f32 / 100.0).min((CELL + 2.0 * PAD) / b.icon_size)
+}
+/// How both sides rise around the app under the pointer: as far as that one grows, so it keeps its margin.
+pub fn bulge(st: &State) -> Option<Bulge> {
+    let b = &st.cfg.bar;
+    let rise = (b.icon_size * (magnified(st) - 1.0) / 2.0).round();
+    // The last bit of a round corner is as good as straight.
+    (b.magnify && b.bulge).then_some(Bulge { column: true, rise, half: 2.0 * CELL, first: PAD + CELL / 2.0, corner: 0.7 * super::radius(&What::Folder(String::new()), 0.0) })
 }
 fn total(st: &State, id: &str) -> f32 {
     apps(st, id).len().max(1) as f32 * CELL + 2.0 * PAD

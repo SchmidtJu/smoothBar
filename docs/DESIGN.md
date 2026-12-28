@@ -54,6 +54,7 @@ blur between backdrop and tint that takes care of those (`Glass::over`).
 The edge of the app island rises around the icon under the pointer (`Glass::bulge`). That is more glass on top of the edge, in two halves
 that are tied to the same five numbers and to the pointer (`Lens`). It also covers the rim below it. Each half is a slope and, near an end of the
 island, the island once more but higher, so that the round end rises as a whole.
+On a folder both long sides rise: the same thing turned, with a slope on either side of each half.
 
 ## Movement
 

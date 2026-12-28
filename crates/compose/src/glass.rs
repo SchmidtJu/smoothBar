@@ -92,6 +92,8 @@ pub struct Shape {
 /// How the edge of the glass rises around the pointer, in physical pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bulge {
+    /// Both long sides of upright glass rise, not the one edge of a bar.
+    pub column: bool,
     pub rise: f32,
     /// From its middle to where the edge is flat again.
     pub half: f32,
@@ -117,6 +119,8 @@ pub struct Glass {
     visible: Cell<bool>,
     pressed: Cell<bool>,
     lifted: Cell<f32>,
+    /// The backdrop is a picture as large as the screen.
+    wallpaper: Cell<bool>,
     fade_until: Cell<Option<Instant>>,
     /// Blurs what other glass of the same window shows underneath.
     frost: RefCell<Option<SpriteVisual>>,
@@ -195,6 +199,7 @@ impl Glass {
             visible: Cell::new(false),
             pressed: Cell::new(false),
             lifted: Cell::new(0.0),
+            wallpaper: Cell::new(false),
             fade_until: Cell::new(None),
             frost: RefCell::new(None),
             bulge: RefCell::new(None),
@@ -248,7 +253,8 @@ impl Glass {
         }
         // The wallpaper is drawn as if the sprite were the whole screen.
         let expr = |e: &HSTRING| self.expr(e);
-        if let Backdrop::Wallpaper(_) = s.backdrop {
+        self.wallpaper.set(matches!(s.backdrop, Backdrop::Wallpaper(_)));
+        if self.wallpaper.get() {
             self.backdrop.StopAnimation(h!("Offset"))?;
             self.backdrop.StopAnimation(h!("Size"))?;
             self.backdrop.SetOffset(Vector3::default())?;
@@ -277,19 +283,30 @@ impl Glass {
         self.shadow.StartAnimation(h!("Size"), &expr(&HSTRING::from(format!("Vector2(g.w + {}, g.h + {})", r * 2.0, r * 2.0)))?)
     }
 
-    /// Let the edge away from the resting point rise around the pointer, or stay straight with `None`.
+    /// Let the edge away from the resting point, or both sides of a column, rise around the pointer, or stay straight with `None`.
     /// It is more glass on top of this one, which also covers the rim there. Call it after `style`.
-    pub fn bulge(&self, s: &GlassStyle, p: &Palette, lens: &Lens, b: Option<Bulge>) -> Result<()> {
+    pub fn bulge(&self, p: &Palette, lens: &Lens, b: Option<Bulge>) -> Result<()> {
         let body = self.tint.Parent()?;
         if let Some((old, _)) = self.bulge.take() {
             self.content.Parent()?.Children()?.Remove(&self.content)?;
             body.Children()?.InsertAtTop(&self.content)?;
             self.root.Children()?.Remove(&old)?;
         }
-        let Some(Bulge { rise, half, first, corner }) = b else { return Ok(()) };
+        let Some(Bulge { column, rise, half, first, corner }) = b else { return Ok(()) };
         let c = &self.gfx.compositor;
         let up = self.anchor.get().1 > 0.5;
-        let dir = if up { -1.0 } else { 1.0 };
+        let dirs: &[f32] = if column {
+            &[-1.0, 1.0]
+        } else if up {
+            &[-1.0]
+        } else {
+            &[1.0]
+        };
+        // Everything is said along the glass and across it.
+        let (long, thick) = if column { ("g.h", "g.w") } else { ("g.w", "g.h") };
+        let turn = |along: f32, across: f32| if column { Vector2 { X: across, Y: along } } else { Vector2 { X: along, Y: across } };
+        let two = |along: &str, across: &str| if column { format!("Vector2({across}, {along})") } else { format!("Vector2({along}, {across})") };
+        let three = |along: &str, across: &str| if column { format!("Vector3({across}, {along}, 0)") } else { format!("Vector3({along}, {across}, 0)") };
         // It begins further in than the edge, to cover the rim there, also when that lies between two pixels.
         const IN: f32 = 2.0;
         let tall = rise + IN;
@@ -305,13 +322,18 @@ impl Glass {
             props.InsertScalar(&HSTRING::from(name), 0.0)?;
             props.StartAnimation(&HSTRING::from(name), &expr(e)?)
         };
-        set("from", "g.px - g.w * g.ax")?;
-        set("top", "g.py - g.h * g.ay")?;
+        let (left, top) = ("g.px - g.w * g.ax", "g.py - g.h * g.ay");
+        set("from", if column { top } else { left })?;
+        set("top", if column { left } else { top })?;
         // Whole pixels, or a seam shows between the two sides.
-        set("x", &format!("Round(b.from + Clamp(l.x, {first}, Max({first}, g.w - {first})))"))?;
+        set("x", &format!("Round(b.from + Clamp(l.x - l.s, {first}, Max({first}, {long} - {first})))"))?;
         set("high", &format!("{rise} * l.k"))?;
 
         let overlay = self.rim.Size()?;
+        let screen = turn(overlay.X, overlay.Y);
+        // What a clip cuts off before and after a point along the glass, and across it.
+        let (before, after) = if column { (h!("TopInset"), h!("BottomInset")) } else { (h!("LeftInset"), h!("RightInset")) };
+        let (over, under) = if column { (h!("LeftInset"), h!("RightInset")) } else { (h!("TopInset"), h!("BottomInset")) };
         let layer = || -> Result<ContainerVisual> {
             let v = c.CreateContainerVisual()?;
             v.SetSize(overlay)?;
@@ -325,7 +347,7 @@ impl Glass {
             for (i, (brush, at, size)) in std::iter::once(&back).chain(tints).enumerate() {
                 let part = c.CreateSpriteVisual()?;
                 part.SetBrush(brush)?;
-                if i == 0 && matches!(s.backdrop, Backdrop::Wallpaper(_)) {
+                if i == 0 && self.wallpaper.get() {
                     part.SetSize(overlay)?;
                 } else {
                     part.StartAnimation(h!("Offset"), &expr(at)?)?;
@@ -344,10 +366,18 @@ impl Glass {
             Ok(v)
         };
         let (tint, rim) = if up { (p.tint.0, p.rim) } else { (p.tint.1, p.rim.alpha(p.rim.a * 0.3)) };
-        let (tint, rim): (CompositionBrush, CompositionBrush) = (c.CreateColorBrushWithColor(ui_color(tint))?.cast()?, c.CreateColorBrushWithColor(ui_color(rim))?.cast()?);
+        let (tint, line) = (c.CreateColorBrushWithColor(ui_color(tint))?, c.CreateColorBrushWithColor(ui_color(rim))?);
+        if column {
+            // The rim gets fainter on the way down.
+            let x = expr(&format!("ColorLerp(c0, c1, Clamp((b.x - b.from) / Max({long}, 1), 0, 1))"))?;
+            x.SetColorParameter(h!("c0"), ui_color(p.rim))?;
+            x.SetColorParameter(h!("c1"), ui_color(p.rim.alpha(p.rim.a * 0.3)))?;
+            line.StartAnimation(h!("Color"), &x)?;
+        }
+        let (tint, rim): (CompositionBrush, CompositionBrush) = (tint.cast()?, line.cast()?);
 
         let root = layer()?;
-        for (side, room) in [(-1.0, "b.x - b.from"), (1.0, "b.from + g.w - b.x")] {
+        for (side, room) in [(-1.0, "b.x - b.from"), (1.0, &format!("b.from + {long} - b.x"))] {
             let n = if side < 0.0 { "l" } else { "r" };
             // The slope has this much room before the round end. Where that is little, the end itself rises.
             set(&format!("room{n}"), &format!("Clamp({room} - {corner}, 1, {half})"))?;
@@ -356,27 +386,33 @@ impl Glass {
             set(&format!("end{n}"), &format!("b.high * (1 - Pow({room} / {half}, 3) * (4 - 3 * {room} / {half}))"))?;
 
             // The end: this glass once more, but higher, from there to the pointer.
-            let (y, plus) = if up { (format!("(b.top - {end})"), format!("(g.h + {end})")) } else { ("b.top".into(), format!("(g.h + {end})")) };
+            let y = if column || up { format!("(b.top - {end})") } else { "b.top".into() };
+            let plus = format!("({thick} + {} * {end})", dirs.len());
             let geo = c.CreateRoundedRectangleGeometry()?;
-            geo.StartAnimation(h!("Offset"), &expr(&format!("Vector2(b.from, {y})"))?)?;
-            geo.StartAnimation(h!("Size"), &expr(&format!("Vector2(g.w, {plus})"))?)?;
+            geo.StartAnimation(h!("Offset"), &expr(&two("b.from", &y))?)?;
+            geo.StartAnimation(h!("Size"), &expr(&two(long, &plus))?)?;
             geo.StartAnimation(h!("CornerRadius"), &expr("Vector2(Min(g.r, g.h / 2), Min(g.r, g.h / 2))")?)?;
             let line = c.CreateRoundedRectangleGeometry()?;
-            line.StartAnimation(h!("Offset"), &expr(&format!("Vector2(b.from + 0.5, {y} + 0.5)"))?)?;
-            line.StartAnimation(h!("Size"), &expr(&format!("Vector2(Max(g.w - 1, 0), Max({plus} - 1, 0))"))?)?;
+            line.StartAnimation(h!("Offset"), &expr(&two("b.from + 0.5", &format!("{y} + 0.5")))?)?;
+            line.StartAnimation(h!("Size"), &expr(&two(&format!("Max({long} - 1, 0)"), &format!("Max({plus} - 1, 0)")))?)?;
             line.StartAnimation(h!("CornerRadius"), &expr("Vector2(Min(g.r, g.h / 2) - 0.5, Min(g.r, g.h / 2) - 0.5)")?)?;
-            let (whole, size) = (format!("Vector3(b.from, {y}, 0)"), format!("Vector2(g.w, {plus})"));
+            let (whole, size) = (three("b.from", &y), two(long, &plus));
             let above = if up { format!("Vector3(b.from, b.top - {rise}, 0)") } else { "Vector3(b.from, b.top + g.h, 0)".into() };
-            let tints = [(self.tint.Brush()?, "Vector3(b.from, b.top, 0)", "Vector2(g.w, g.h)"), (tint.clone(), above.as_str(), &format!("Vector2(g.w, {rise})"))];
+            let strip = format!("Vector2(g.w, {rise})");
+            let tints = if column {
+                vec![(self.tint.Brush()?, whole.as_str(), size.as_str())]
+            } else {
+                vec![(self.tint.Brush()?, "Vector3(b.from, b.top, 0)", "Vector2(g.w, g.h)"), (tint.clone(), above.as_str(), strip.as_str())]
+            };
             let raised = layer()?;
             let cut = c.CreateInsetClip()?;
             if side < 0.0 {
-                cut.StartAnimation(h!("RightInset"), &expr(&format!("{} - b.x", overlay.X))?)?;
+                cut.StartAnimation(after, &expr(&format!("{} - b.x", screen.X))?)?;
             } else {
-                cut.StartAnimation(h!("LeftInset"), &expr("b.x")?)?;
+                cut.StartAnimation(before, &expr("b.x")?)?;
             }
             // Nothing to draw while it is not higher.
-            cut.StartAnimation(h!("BottomInset"), &expr(&format!("{end} > 0 ? 0 : {}", overlay.Y))?)?;
+            cut.StartAnimation(under, &expr(&format!("{end} > 0 ? 0 : {}", screen.Y))?)?;
             raised.SetClip(&cut)?;
             raised.Children()?.InsertAtTop(&glass(&c.CreateGeometricClipWithGeometry(&geo)?, &whole, &size, &tints)?)?;
             let shape = c.CreateSpriteShapeWithGeometry(&line)?;
@@ -385,42 +421,49 @@ impl Glass {
             root.Children()?.InsertAtTop(&raised)?;
 
             // The slope on it.
-            let foot = if up { format!("(b.top - {end} + {IN})") } else { format!("(b.top + g.h + {end} - {IN})") };
-            // As large as it gets: a path that is scaled up would show its corners.
-            let at = |x: f32, y: f32| Vector2 { X: x * half * side, Y: y * tall * dir };
-            let curve = D2D1_BEZIER_SEGMENT { point1: at(0.5, 1.0), point2: at(0.5, 0.0), point3: at(1.0, 0.0) };
-            let area = path(&self.gfx, |s| unsafe {
-                s.BeginFigure(at(0.0, 0.0), D2D1_FIGURE_BEGIN_FILLED);
-                s.AddLine(at(0.0, 1.0));
-                s.AddBezier(&curve);
-                s.EndFigure(D2D1_FIGURE_END_CLOSED);
-            })?;
-            let line = path(&self.gfx, |s| unsafe {
-                s.BeginFigure(at(0.0, 1.0), D2D1_FIGURE_BEGIN_HOLLOW);
-                s.AddBezier(&curve);
-                s.EndFigure(D2D1_FIGURE_END_OPEN);
-            })?;
-            let size = expr(&format!("Vector2({room} / {half}, (b.high - {end} + Min(b.high - {end}, {IN})) / {tall})"))?;
-            let clip = c.CreateGeometricClipWithGeometry(&area)?;
-            clip.StartAnimation(h!("Offset"), &expr(&format!("Vector2(b.x, {foot})"))?)?;
-            clip.StartAnimation(h!("Scale"), &size)?;
-            let place = format!("Vector3(b.x - {}, {foot} - {}, 0)", if side < 0.0 { half } else { 0.0 }, if up { tall } else { 0.0 });
-            let whole = format!("Vector2({half}, {tall})");
-            let slope = layer()?;
-            let cut = c.CreateInsetClip()?;
-            if up {
-                cut.StartAnimation(h!("BottomInset"), &expr(&format!("{} - {foot}", overlay.Y))?)?;
-            } else {
-                cut.StartAnimation(h!("TopInset"), &expr(&foot)?)?;
+            for &dir in dirs {
+                let up = dir < 0.0;
+                let foot = if up { format!("(b.top - {end} + {IN})") } else { format!("(b.top + {thick} + {end} - {IN})") };
+                // As large as it gets: a path that is scaled up would show its corners.
+                let at = |x: f32, y: f32| turn(x * half * side, y * tall * dir);
+                let curve = D2D1_BEZIER_SEGMENT { point1: at(0.5, 1.0), point2: at(0.5, 0.0), point3: at(1.0, 0.0) };
+                let area = path(&self.gfx, |s| unsafe {
+                    s.BeginFigure(at(0.0, 0.0), D2D1_FIGURE_BEGIN_FILLED);
+                    s.AddLine(at(0.0, 1.0));
+                    s.AddBezier(&curve);
+                    s.EndFigure(D2D1_FIGURE_END_CLOSED);
+                })?;
+                let line = path(&self.gfx, |s| unsafe {
+                    s.BeginFigure(at(0.0, 1.0), D2D1_FIGURE_BEGIN_HOLLOW);
+                    s.AddBezier(&curve);
+                    s.EndFigure(D2D1_FIGURE_END_OPEN);
+                })?;
+                let size = expr(&two(&format!("{room} / {half}"), &format!("(b.high - {end} + Min(b.high, {IN})) / {tall}")))?;
+                let clip = c.CreateGeometricClipWithGeometry(&area)?;
+                clip.StartAnimation(h!("Offset"), &expr(&two("b.x", &foot))?)?;
+                clip.StartAnimation(h!("Scale"), &size)?;
+                let edge = format!("{foot} - {}", if up { tall } else { 0.0 });
+                let place = three(&format!("b.x - {}", if side < 0.0 { half } else { 0.0 }), &edge);
+                let whole = two(&half.to_string(), &tall.to_string());
+                // From top to bottom of a column its own colours go on.
+                let (all, high) = (three("b.from", &edge), two(long, &tall.to_string()));
+                let colour = if column { (self.tint.Brush()?, all.as_str(), high.as_str()) } else { (tint.clone(), place.as_str(), whole.as_str()) };
+                let slope = layer()?;
+                let cut = c.CreateInsetClip()?;
+                if up {
+                    cut.StartAnimation(under, &expr(&format!("{} - {foot}", screen.Y))?)?;
+                } else {
+                    cut.StartAnimation(over, &expr(&foot)?)?;
+                }
+                slope.SetClip(&cut)?;
+                slope.Children()?.InsertAtTop(&glass(&clip, &place, &whole, &[colour])?)?;
+                let shape = c.CreateSpriteShapeWithGeometry(&line)?;
+                shape.SetIsStrokeNonScaling(true)?;
+                shape.StartAnimation(h!("Offset"), &expr(&two("b.x", &format!("{foot} - {}", dir * 0.5)))?)?;
+                shape.StartAnimation(h!("Scale"), &size)?;
+                slope.Children()?.InsertAtTop(&outline(&shape, &rim)?)?;
+                root.Children()?.InsertAtTop(&slope)?;
             }
-            slope.SetClip(&cut)?;
-            slope.Children()?.InsertAtTop(&glass(&clip, &place, &whole, &[(tint.clone(), &place, &whole)])?)?;
-            let shape = c.CreateSpriteShapeWithGeometry(&line)?;
-            shape.SetIsStrokeNonScaling(true)?;
-            shape.StartAnimation(h!("Offset"), &expr(&format!("Vector2(b.x, {foot} - {})", dir * 0.5))?)?;
-            shape.StartAnimation(h!("Scale"), &size)?;
-            slope.Children()?.InsertAtTop(&outline(&shape, &rim)?)?;
-            root.Children()?.InsertAtTop(&slope)?;
         }
         // What is on the glass stays on top of it.
         let front = layer()?;

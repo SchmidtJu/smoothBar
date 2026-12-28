@@ -116,7 +116,7 @@ pub fn bulge(st: &State) -> Bulge {
     let slot = slot(st);
     let radius = super::radius(&What::Island(Island::Apps), rest_height(st, Island::Apps));
     // The last bit of a round corner is as good as straight.
-    Bulge { rise: crate::layout::rise(st), half: 2.0 * slot, first: ends(st) + slot / 2.0, corner: 0.7 * radius }
+    Bulge { column: false, rise: crate::layout::rise(st), half: 2.0 * slot, first: ends(st) + slot / 2.0, corner: 0.7 * radius }
 }
 pub fn draw(ui: &mut Ui, i: Island) {
     let (st, ctx, c) = (ui.st, ui.ctx, ui.c);

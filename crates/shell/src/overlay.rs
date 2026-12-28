@@ -422,7 +422,7 @@ impl Overlay {
                 w if in_the_middle(w) => layout::middle(cx.ctx, s),
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
                 // Above an app in a folder there is the next one.
-                What::Tip(_) if folder.is_some_and(|f| f.contains(p.from.cx(), p.from.cy())) => layout::beside(cx.ctx, p.from, s),
+                What::Tip(_) if folder.is_some_and(|f| f.contains(p.from.cx(), p.from.cy())) => layout::beside(cx.ctx, p.from.inset(-views::folder::bulge(st).map_or(0.0, |b| b.rise), 0.0), s),
                 What::Tip(_) => layout::above(st, cx.ctx, p.from, s, 9.0 + rise(p)),
                 w if panel_owner(w).is_some() => layout::popover(st, cx.ctx, p.from, s),
                 _ => layout::above(st, cx.ctx, p.from, s, (rise(p) + 9.0).max(10.0)),
@@ -468,6 +468,7 @@ impl Overlay {
                 (Some(_), None) => {
                     let s = slot.take().unwrap();
                     if matches!(s.what, What::Folder(_)) {
+                        s.lens.strength(0.0, motion.popover())?;
                         s.glass.slide_out(tucked(&s), motion.retreat(), motion.tuck())?;
                     } else {
                         s.glass.pop_out(motion.popover().mul_f32(0.8))?;
@@ -731,12 +732,12 @@ impl Overlay {
         bar.page.out.spots.iter().find(|s| act(&s.act)).map(|s| s.r.offset(bar.rect.x, bar.rect.y))
     }
 
-    /// What makes the icons of a surface grow, and where in it a point is: the apps on the bar and those in a folder have one.
-    fn lens(&self, slot: Slot, (x, y): (f32, f32)) -> Option<(&Lens, f32)> {
+    /// What makes the icons of a surface grow, where in it a point is, and how far it is scrolled: the apps on the bar and those in a folder have one.
+    fn lens(&self, slot: Slot, (x, y): (f32, f32)) -> Option<(&Lens, (f32, f32))> {
         let s = self.surface(slot)?;
         match slot {
-            Slot::Bar(Island::Apps) => Some((&self.lens, x - s.rect.x)),
-            Slot::Pop if matches!(s.what, What::Folder(_)) => s.page.list_lens(y - s.rect.y),
+            Slot::Bar(Island::Apps) => Some((&self.lens, (x - s.rect.x, 0.0))),
+            Slot::Pop if matches!(s.what, What::Folder(_)) => s.page.in_list(y - s.rect.y).map(|at| (&s.lens, at)),
             _ => None,
         }
     }
@@ -750,8 +751,8 @@ impl Overlay {
         }
     }
     pub fn lens_to(&self, slot: Slot, at: (f32, f32)) {
-        if let Some((lens, x)) = self.lens(slot, at) {
-            let _ = lens.follow(x * self.scale);
+        if let Some((lens, (x, scroll))) = self.lens(slot, at) {
+            let _ = lens.follow(x * self.scale, scroll * self.scale);
         }
     }
 

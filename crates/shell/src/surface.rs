@@ -248,7 +248,7 @@ pub struct Page {
     wave: Option<(Rect, Color, Wave)>,
     marquee: Option<(Rect, String, Marquee)>,
     sprites: HashMap<String, Live>,
-    /// Pictures in the list grow under the pointer.
+    /// Of the surface it is on.
     lens: Lens,
     /// On their way out: from where to take them, and when.
     gone: Vec<(ContainerVisual, Visual, Instant)>,
@@ -259,7 +259,7 @@ pub struct Page {
 }
 
 impl Page {
-    fn new(cx: &Cx, glass: &Glass) -> Result<Page> {
+    fn new(cx: &Cx, glass: &Glass, lens: &Lens) -> Result<Page> {
         let c = &cx.gfx.compositor;
         let (root, above) = (c.CreateContainerVisual()?, c.CreateContainerVisual()?);
         let chrome = cx.gfx.layer()?;
@@ -279,7 +279,7 @@ impl Page {
             wave: None,
             marquee: None,
             sprites: HashMap::new(),
-            lens: Lens::new(cx.gfx)?,
+            lens: lens.clone(),
             gone: vec![],
             turned: false,
             held: None,
@@ -453,8 +453,8 @@ impl Page {
         let k = cx.scale;
         // Those of a list scroll with it and are cut off where it ends.
         let (host, list, column) = match self.body.as_ref().filter(|b| !b.out.sprites.is_empty()) {
-            Some(b) => (b.scroller.clone(), b.out.sprites.clone(), Some(b.area.w)),
-            None => (self.above.clone(), self.out.sprites.clone(), None),
+            Some(b) => (b.scroller.clone(), b.out.sprites.clone(), true),
+            None => (self.above.clone(), self.out.sprites.clone(), false),
         };
         let kids = host.Children()?;
         let first = self.sprites.is_empty();
@@ -504,14 +504,14 @@ impl Page {
                         l.visual.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: ground, Z: 0.0 })?;
                     }
                     if fresh && s.magnify {
-                        let ground = if column.is_some() { r.h / 2.0 } else { self.ground(cx, r.h) };
+                        let ground = if column { r.h / 2.0 } else { self.ground(cx, r.h) };
                         holder.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: ground, Z: 0.0 })?;
                         if cx.st.cfg.bar.magnify && !cx.motion.reduced {
-                            let (v, max) = (holder.cast()?, cx.st.cfg.bar.magnify_percent as f32 / 100.0);
-                            match column {
-                                // No wider than the list, which cuts it off.
-                                Some(w) => self.lens.attach(&v, true, views::folder::reach(cx.st) * k, max.min(w / s.r.w))?,
-                                None => cx.lens.attach(&v, false, views::bar::reach(cx.st) * k, max)?,
+                            let v = holder.cast()?;
+                            if column {
+                                self.lens.attach(&v, true, views::folder::reach(cx.st) * k, views::folder::magnified(cx.st))?;
+                            } else {
+                                cx.lens.attach(&v, false, views::bar::reach(cx.st) * k, cx.st.cfg.bar.magnify_percent as f32 / 100.0)?;
                             }
                         }
                     }
@@ -542,9 +542,9 @@ impl Page {
         }
         Ok(())
     }
-    /// The lens of the list, and where in it a point of the page is.
-    pub fn list_lens(&self, y: f32) -> Option<(&Lens, f32)> {
-        self.body.as_ref().map(|b| (&self.lens, y - b.area.y + b.scroll))
+    /// How far down its list a point of the page is, and how far that is scrolled.
+    pub fn in_list(&self, y: f32) -> Option<(f32, f32)> {
+        self.body.as_ref().map(|b| (y - b.area.y + b.scroll, b.scroll))
     }
     /// Put a held sprite under the pointer.
     pub fn carry(&self, key: &str, x: f32, k: f32) -> Result<()> {
@@ -810,6 +810,8 @@ pub struct Surface {
     pub swapped: bool,
     pub glass: Glass,
     pub page: Page,
+    /// Pictures in the list grow under the pointer.
+    pub lens: Lens,
     old: Vec<(Page, Instant)>,
     /// Where it is or is heading, in units of the interface.
     pub rect: Rect,
@@ -824,17 +826,23 @@ impl Surface {
         }
         glass.style(style, &cx.st.pal)?;
         glass.set_anchor(anchor.0, anchor.1)?;
-        let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
+        let lens = Lens::new(cx.gfx)?;
+        let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass, &lens)?, lens, glass, old: vec![], rect: r };
         s.glass.move_to(s.shape(cx, r), None)?;
-        s.bulge(cx, style)?;
+        s.bulge(cx)?;
         s.page.paint(cx, &s.glass, what, r, false)?;
         Ok(s)
     }
-    fn bulge(&self, cx: &Cx, style: &GlassStyle) -> Result<()> {
+    fn bulge(&self, cx: &Cx) -> Result<()> {
         let (bar, k) = (&cx.st.cfg.bar, cx.scale);
-        let on = self.what == What::Island(Island::Apps) && bar.magnify && bar.bulge && !cx.motion.reduced;
-        let b = on.then(|| views::bar::bulge(cx.st)).map(|b| Bulge { rise: b.rise * k, half: b.half * k, first: b.first * k, corner: b.corner * k });
-        self.glass.bulge(style, &cx.st.pal, cx.lens, b)
+        let b = match self.what {
+            _ if cx.motion.reduced => None,
+            What::Island(Island::Apps) if bar.magnify && bar.bulge => Some(views::bar::bulge(cx.st)),
+            What::Folder(_) => views::folder::bulge(cx.st),
+            _ => None,
+        };
+        let b = b.map(|b| Bulge { column: b.column, rise: b.rise * k, half: b.half * k, first: b.first * k, corner: b.corner * k });
+        self.glass.bulge(&cx.st.pal, if b.is_some_and(|b| b.column) { &self.lens } else { cx.lens }, b)
     }
     fn shape(&self, cx: &Cx, r: Rect) -> Shape {
         Shape { rect: px(r, cx.scale), radius: views::radius(&self.what, r.h) * cx.scale }
@@ -848,6 +856,9 @@ impl Surface {
             change = views::Change::Page;
         }
         self.what = what.clone();
+        if other {
+            self.bulge(cx)?;
+        }
         let sized = (px(r, cx.scale).w, px(r, cx.scale).h) != (self.page.size.w, self.page.size.h);
         if change == views::Change::Content {
             // The chrome is painted again where it stands; only the list cross-fades.
@@ -857,7 +868,7 @@ impl Surface {
         } else if change == views::Change::Page {
             self.key = key;
             let ring = self.page.ring.as_ref().and_then(|f| f.at());
-            let mut next = Page::new(cx, &self.glass)?;
+            let mut next = Page::new(cx, &self.glass, &self.lens)?;
             // The selection frame crosses over from the old page.
             if let Some(at) = ring {
                 let f = Frame::new(cx.gfx, (px(r, cx.scale).w, px(r, cx.scale).h), (2.0 * cx.scale).round(), cx.st.pal.accent)?;
@@ -891,11 +902,11 @@ impl Surface {
     /// Colours or sizes changed: start over, without a transition.
     pub fn redo(&mut self, cx: &Cx, style: &GlassStyle) -> Result<()> {
         self.glass.style(style, &cx.st.pal)?;
-        self.bulge(cx, style)?;
+        self.bulge(cx)?;
         for (p, _) in self.old.drain(..) {
             p.remove(&self.glass);
         }
-        let mut next = Page::new(cx, &self.glass)?;
+        let mut next = Page::new(cx, &self.glass, &self.lens)?;
         next.paint(cx, &self.glass, &self.what, self.rect, false)?;
         if let (Some(b), Some(old)) = (&mut next.body, &self.page.body) {
             b.resume(cx, &self.what, old.scroll)?;

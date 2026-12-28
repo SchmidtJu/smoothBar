@@ -9,7 +9,8 @@ those who use Smooth: what they will notice, in plain words.
 
 - Apps on the bar can be put in folders, such as games or tools. Right-click an app and choose "Put in a folder…", or drag it onto a folder.
   A click on the folder slides a column with its apps out of the bar, and it slides back when the pointer moves away.
-  Drag the apps in it to put them in order. Their icons grow under the pointer like those on the bar.
+  Drag the apps in it to put them in order. Their icons grow under the pointer like those on the bar,
+  and the sides of the column bulge around them.
 - You choose how large an app icon gets under the pointer, up to twice its size: Settings → Bar → Apps → "Size while pointing".
 - The edge of the app island bulges around the icon under the pointer. To keep it straight, turn off "The island bulges around it" under
   Settings → Bar → Apps.
