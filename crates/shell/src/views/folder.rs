@@ -19,7 +19,7 @@ pub fn reach(st: &State) -> f32 {
 /// How large an icon gets: no wider than the list, which cuts it off.
 pub fn magnified(st: &State) -> f32 {
     let b = &st.cfg.bar;
-    (b.magnify_percent as f32 / 100.0).min((CELL + 2.0 * PAD) / b.icon_size)
+    b.growth.min((CELL + 2.0 * PAD) / b.icon_size)
 }
 /// How both sides rise around the app under the pointer: as far as that one grows, so it keeps its margin.
 pub fn bulge(st: &State) -> Option<Bulge> {
@@ -31,7 +31,7 @@ pub fn bulge(st: &State) -> Option<Bulge> {
         rise,
         half: super::bar::slope(st, CELL, b.icon_size * magnified(st)),
         first: PAD + CELL / 2.0,
-        corner: 0.7 * super::radius(&What::Folder(String::new()), 0.0),
+        corner: 0.7 * super::radius(st, &What::Folder(String::new()), (0.0, 0.0)),
     })
 }
 fn total(st: &State, id: &str) -> f32 {
@@ -58,10 +58,10 @@ pub fn body(ui: &mut Ui, id: &str) {
         s.drag = Some(app.clone());
         s.pic = s.drag.clone();
         let draw = ui.face(app);
-        ui.out.sprites.push(Sprite { key: app.clone(), r: r.center(icon, icon), draw, magnify: true });
+        ui.out.sprites.push(Sprite { key: app.clone(), r: r.center(icon, icon), draw, badge: task.and_then(|t| st.badge(t)), magnify: true });
         if let Some(t) = task {
             let col = if st.alert(t) { c.warn } else { c.accent };
-            ui.out.sprites.push(Sprite { key: format!("dot:{app}"), r: rect(r.cx() - 3.0, r.bottom() - 2.0, 6.0, 3.0), draw: Drawn::Dot(col), magnify: false });
+            ui.out.sprites.push(Sprite { key: format!("dot:{app}"), r: rect(r.cx() - 3.0, r.bottom() - 2.0, 6.0, 3.0), draw: Drawn::Dot(col), magnify: false, badge: None });
         }
     }
 }

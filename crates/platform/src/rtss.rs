@@ -1,6 +1,6 @@
-//! What RivaTuner Statistics Server shows: the temperature of the processor, the load and the temperature of the graphics card.
+//! The temperature of the processor, as RivaTuner Statistics Server shows it.
 //!
-//! Windows tells the first to nobody without a driver of their own. RivaTuner has one, and leaves the text of its overlay in
+//! Windows tells it to nobody without a driver of their own. RivaTuner has one, and leaves the text of its overlay in
 //! shared memory. The file of the overlay says which layer of that text has which value.
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -12,25 +12,16 @@ use windows::Win32::System::Registry::HKEY_LOCAL_MACHINE;
 /// While its editor is open, RivaTuner leaves the last text where it is.
 const STALE: Duration = Duration::from_secs(5);
 
-/// Only what the overlay has in it.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Shown {
-    /// °C.
-    pub cpu_temp: Option<f32>,
-    /// 0–1.
-    pub gpu: Option<f32>,
-    pub gpu_temp: Option<f32>,
-}
-
 #[derive(Default)]
 pub struct Rtss {
     /// The number of the last text, and since when it has been there.
     seen: Option<(u32, Instant)>,
 }
 impl Rtss {
-    pub fn sample(&mut self) -> Shown {
+    /// °C, if the overlay has it.
+    pub fn sample(&mut self) -> Option<f32> {
         let now = overlay().filter(|(number, _)| self.fresh(*number, Instant::now()));
-        now.and_then(|(_, text)| Some(shown(&layout()?, &text))).unwrap_or_default()
+        now.and_then(|(_, text)| celsius(&layout()?, &text))
     }
     fn fresh(&mut self, number: u32, now: Instant) -> bool {
         let since = self.seen.filter(|s| s.0 == number).map_or(now, |s| s.1);
@@ -109,10 +100,9 @@ fn plain(s: &str) -> String {
         .collect()
 }
 
-/// The values in the `text` that RivaTuner has made of a layout.
-fn shown(layout: &str, text: &str) -> Shown {
-    let celsius = |id| find(layout, text, id, "°C").filter(|t| (1.0..150.0).contains(t));
-    Shown { cpu_temp: celsius("CPU temperature"), gpu: find(layout, text, "GPU1 usage", "%").filter(|v| (0.0..=100.0).contains(v)).map(|v| v / 100.0), gpu_temp: celsius("GPU1 temperature") }
+/// The temperature in the `text` that RivaTuner has made of a layout.
+fn celsius(layout: &str, text: &str) -> Option<f32> {
+    find(layout, text, "CPU temperature", "°C").filter(|t| (1.0..150.0).contains(t))
 }
 /// The value of a source.
 /// shortcut: only where the unit stands right behind it, and not before it in its layer. Enough for overlays with a layer for each value.
@@ -141,26 +131,22 @@ mod tests {
 
     #[test]
     fn finds_the_values_in_the_overlay() {
-        assert_eq!(shown(LAYOUT, TEXT), Shown { cpu_temp: Some(78.0), gpu: Some(0.02), gpu_temp: Some(51.0) });
-        assert_eq!(shown(LAYOUT, &TEXT.replace("78", "78.5")).cpu_temp, Some(78.5));
+        assert_eq!(celsius(LAYOUT, TEXT), Some(78.0));
+        assert_eq!(celsius(LAYOUT, &TEXT.replace("78", "78.5")), Some(78.5));
         // Both in one layer, under a name of its own.
         let one = LAYOUT.replace("Name=CPU temperature", "Name=Heat").replace("%CPU temperature%<S>°C", "CPU %CPU usage% % %Heat% °C %GPU1 temperature% °C");
-        assert_eq!(shown(&one, &TEXT.replace("78<S>°C", "CPU 15 % 78 °C 51 °C")).cpu_temp, Some(78.0));
+        assert_eq!(celsius(&one, &TEXT.replace("78<S>°C", "CPU 15 % 78 °C 51 °C")), Some(78.0));
     }
     #[test]
     fn says_nothing_rather_than_something_wrong() {
-        assert_eq!(shown("", TEXT), Shown::default());
-        assert_eq!(shown(LAYOUT, ""), Shown::default());
-        // One that is not in the overlay leaves the others alone.
-        assert_eq!(shown(&LAYOUT.replace("ID=CPU temperature", "ID=CPU power"), TEXT), Shown { cpu_temp: None, gpu: Some(0.02), gpu_temp: Some(51.0) });
+        assert_eq!(celsius("", TEXT), None);
+        assert_eq!(celsius(LAYOUT, ""), None);
+        assert_eq!(celsius(&LAYOUT.replace("ID=CPU temperature", "ID=CPU power"), TEXT), None);
         // Behind another temperature.
-        assert_eq!(shown(&LAYOUT.replace("Text=%CPU temperature%", "Text=%GPU1 temperature%°C %CPU temperature%"), TEXT).cpu_temp, None);
-        assert_eq!(shown(LAYOUT, TEXT.split_once("8<S>").unwrap().0), Shown::default());
+        assert_eq!(celsius(&LAYOUT.replace("Text=%CPU temperature%", "Text=%GPU1 temperature%°C %CPU temperature%"), TEXT), None);
+        assert_eq!(celsius(LAYOUT, TEXT.split_once("8<S>").unwrap().0), None);
         for wrong in ["", "N/A", "0", "999", "-5"] {
-            assert_eq!(shown(LAYOUT, &TEXT.replace("78", wrong)).cpu_temp, None, "{wrong}");
-        }
-        for wrong in ["", "N/A", "101", "-1"] {
-            assert_eq!(shown(LAYOUT, &TEXT.replace(">2<S>%", &format!(">{wrong}<S>%"))).gpu, None, "{wrong}");
+            assert_eq!(celsius(LAYOUT, &TEXT.replace("78", wrong)), None, "{wrong}");
         }
     }
     #[test]
