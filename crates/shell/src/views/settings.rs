@@ -812,13 +812,18 @@ fn islands(l: &mut List) {
                 l.select(tr("Card to show"), "", name, w, Menu::Card);
             }
             // One that was chosen may only be asleep.
-            l.warn = cfg.bar.gpu == GpuShows::Temperature && card.is_empty() && st.stats.gpus.first().is_some_and(|g| g.celsius.is_none());
-            let sub = if l.warn { tr("This card does not tell its temperature") } else { "" };
-            l.pick(
-                tr("On the graphics card island"),
-                sub,
-                picks!(cfg.bar.gpu, bar.gpu; tr("Load") => GpuShows::Load, tr("Video memory") => GpuShows::Memory, tr("Temperature") => GpuShows::Temperature),
-            );
+            let silent = cfg.bar.gpu.contains(&GpuShows::Temperature) && card.is_empty() && st.stats.gpus.first().is_some_and(|g| g.celsius.is_none());
+            l.warn = silent && cfg.bar.gpu.len() == 1;
+            let sub = if silent { tr("This card does not tell its temperature") } else { "" };
+            let shows = [(tr("Load"), GpuShows::Load), (tr("Video memory"), GpuShows::Memory), (tr("Temperature"), GpuShows::Temperature)];
+            let from = l.ui.out.spots.len();
+            l.pick(tr("On the graphics card island"), sub, &shows.map(|(name, s)| (name, cfg.bar.gpu.contains(&s), Rc::new(move |c: &mut Config| c.bar.toggle_gpu(s)) as Change)));
+            // Any of them can be on, not only one.
+            for s in &mut l.ui.out.spots[from..] {
+                if let Role::Radio(on) = s.role {
+                    s.role = Role::Toggle(on);
+                }
+            }
         }
         if i == Island::Desktops && now.is_some() {
             l.pick(tr("On the desktops island"), "", picks!(cfg.bar.desktops, bar.desktops; tr("Dots") => Desks::Dots, tr("Numbers") => Desks::Numbers));

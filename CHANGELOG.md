@@ -19,6 +19,8 @@ those who use Smooth: what they will notice, in plain words.
 - An island for what is playing, with a button to pause it: Settings → Islands → Media.
 - The processor island shows the temperature as well, while RivaTuner Statistics Server runs with an overlay that has it. A click on the
   processor or the graphics card shows the temperature over time.
+- The graphics card island shows its load, its video memory and its temperature in any combination: Settings → Islands →
+  On the graphics card island.
 
 ### Better
 

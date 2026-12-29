@@ -555,7 +555,8 @@ pub struct Bar {
     pub bits: bool,
     pub desktops: Desks,
     pub scrolling: Scrolling,
-    pub gpu: GpuShows,
+    /// Each once, in the order of `GpuShows::ALL`, and at least one.
+    pub gpu: Vec<GpuShows>,
     /// The name of the graphics card to measure. Empty is the busiest one.
     pub card: String,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
@@ -765,6 +766,13 @@ impl Bar {
         f(&mut s);
         if s != OnScreen::default() {
             self.screens.insert(screen.to_owned(), s);
+        }
+    }
+    /// Show this about the graphics card, or no longer. The last one stays.
+    pub fn toggle_gpu(&mut self, s: GpuShows) {
+        let new: Vec<_> = GpuShows::ALL.iter().copied().filter(|x| self.gpu.contains(x) != (*x == s)).collect();
+        if !new.is_empty() {
+            self.gpu = new;
         }
     }
     pub fn hide_on(&self, screen: &str) -> Hide {
@@ -982,6 +990,8 @@ impl Bar {
                 self.order.insert(at.min(self.order.len()), must);
             }
         }
+        let shows: Vec<_> = GpuShows::ALL.iter().copied().filter(|s| self.gpu.contains(s)).collect();
+        self.gpu = if shows.is_empty() { Bar::default().gpu } else { shows };
         self.repair_folders();
         self.screens.retain(|_, s| *s != OnScreen::default());
         let (pins, hidden, start) = (&self.pins, &self.hidden_apps, &self.start_pins);
@@ -1418,7 +1428,7 @@ impl Default for Bar {
             bits: false,
             desktops: Desks::Dots,
             scrolling: Scrolling::Volume,
-            gpu: GpuShows::Load,
+            gpu: vec![GpuShows::Load, GpuShows::Temperature],
             card: String::new(),
             pins: None,
             folders: BTreeMap::new(),
@@ -1641,6 +1651,10 @@ impl Config {
         if let Some(percent) = t.get("bar").filter(|b| b.get("growth").is_none()).and_then(|b| b.get("magnify_percent")?.as_integer()) {
             c.bar.growth = percent as f32 / 100.0;
         }
+        // Up to 0.7 the graphics card told one thing, and with its load came the temperature, as it does at first now.
+        if let Some(one) = t.get("bar").and_then(|b| b.get("gpu")?.clone().try_into().ok()).filter(|s| *s != GpuShows::Load) {
+            c.bar.gpu = vec![one];
+        }
         // Up to 0.6 a week began on Monday or on Sunday, whatever Windows said.
         if let Some(monday) = t.get("general").filter(|g| g.get("week").is_none()).and_then(|g| g.get("week_starts_monday")?.as_bool()) {
             c.general.week = if monday { Week::Monday } else { Week::Sunday };
@@ -1755,6 +1769,30 @@ mod tests {
         assert_eq!(new, Config { look: Look { tint: Look::default().tint, ..c.look.clone() }, bar: Bar { hide: Bar::default().hide, ..c.bar.clone() }, ..c.clone() });
         assert_eq!(c.reset(&["bar.pins", "bar.none", "none.at_all"]).bar.pins, None);
         assert_eq!((c.bar.zone(Island::Tray), c.reset(&["bar.order"]).bar.zone(Island::Tray)), (None, Some(Zone::Middle)));
+    }
+    #[test]
+    fn the_graphics_card_tells_any_of_three_things() {
+        use GpuShows::*;
+        let gpu = |s: &str| Config::parse(&format!("[bar]\ngpu = {s}\nrecent = 2")).bar;
+        // One word is from before there could be several.
+        for (says, shows) in [
+            (r#""load""#, vec![Load, Temperature]),
+            (r#""memory""#, vec![Memory]),
+            (r#""temperature""#, vec![Temperature]),
+            (r#""fans""#, vec![Load, Temperature]),
+            (r#"["load"]"#, vec![Load]),
+            (r#"["temperature", "fans", "memory", "memory"]"#, vec![Memory, Temperature]),
+            ("[]", vec![Load, Temperature]),
+        ] {
+            let bar = gpu(says);
+            assert_eq!((bar.gpu, bar.recent), (shows, 2), "{says}");
+        }
+        let mut c = Config::default();
+        for (s, shows) in [(Memory, vec![Load, Memory, Temperature]), (Load, vec![Memory, Temperature]), (Temperature, vec![Memory]), (Memory, vec![Memory])] {
+            c.bar.toggle_gpu(s);
+            assert_eq!(c.bar.gpu, shows);
+            assert_eq!(Config::parse(&c.text().unwrap()), c);
+        }
     }
     #[test]
     fn timers_of_ones_own_stay_sensible() {

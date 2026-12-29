@@ -240,7 +240,7 @@ pub fn curves(st: &State) -> u32 {
     use super::topic::*;
     match st.cfg.bar.meters {
         _ if st.cfg.bar.edge.upright() => 0,
-        Meters::Full if gpu(st).1 == GpuShows::Load => CPU | GPU,
+        Meters::Full if gpu(st).1.contains(&GpuShows::Load) => CPU | GPU,
         Meters::Full => CPU,
         _ => 0,
     }
@@ -254,9 +254,14 @@ fn disk(st: &State) -> Option<Disk> {
     Some(all.fold(one, |a, d| Disk { letter: ALL, free: a.free + d.free, total: a.total + d.total, busy: a.busy.max(d.busy), ..a }))
 }
 /// The graphics card, and what there is to tell about it. Not every one knows its temperature.
-fn gpu(st: &State) -> (Option<&Gpu>, GpuShows) {
-    let g = st.stats.gpus.first();
-    (g, if g.is_some_and(|g| g.celsius.is_none()) && st.cfg.bar.gpu == GpuShows::Temperature { GpuShows::Load } else { st.cfg.bar.gpu })
+fn gpu(st: &State) -> (Option<&Gpu>, Vec<GpuShows>) {
+    let Some(g) = st.stats.gpus.first() else { return (None, vec![GpuShows::Load]) };
+    let mut shows = st.cfg.bar.gpu.clone();
+    shows.retain(|s| *s != GpuShows::Temperature || g.celsius.is_some());
+    if shows.is_empty() {
+        shows.push(GpuShows::Load);
+    }
+    (Some(g), shows)
 }
 /// The downloaded file the pill tells about, in the list of what was copied.
 pub fn offered(st: &State) -> Option<u64> {
@@ -275,9 +280,14 @@ fn detail(st: &State, i: Island, monitor: isize) -> String {
         Island::Cpu => load_words(st, s.cpu, s.cpu_temp),
         Island::Gpu => match gpu(st) {
             (None, _) => String::new(),
-            (Some(g), GpuShows::Load) => load_words(st, g.load, g.celsius),
-            (Some(g), GpuShows::Memory) => percent(part(g.used, g.total)) + comma() + &bytes(g.used),
-            (Some(g), GpuShows::Temperature) => g.celsius.map(|t| temperature(st, t)).unwrap_or_default(),
+            (Some(g), shows) => {
+                let says = |s: &GpuShows| match s {
+                    GpuShows::Load => percent(g.load),
+                    GpuShows::Memory => percent(part(g.used, g.total)) + comma() + &bytes(g.used),
+                    GpuShows::Temperature => g.celsius.map(|t| temperature(st, t)).unwrap_or_default(),
+                };
+                shows.iter().map(says).collect::<Vec<_>>().join(comma())
+            }
         },
         Island::Disk => disk(st).map_or(String::new(), |d| {
             let which = if d.letter == ALL { String::new() } else { format!("{}: ", d.letter) };
@@ -837,18 +847,25 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     match i {
         Island::Memory => filled(f, form, g::MEMORY, st.stats.mem_used, st.stats.mem_total),
         Island::Cpu => busy(f, form, g::CPU, Some(st.stats.cpu), &st.cpu, st.stats.cpu_temp.map(|t| temperature(st, t))),
-        Island::Gpu => match gpu(st) {
-            (Some(g), GpuShows::Memory) => filled(f, form, CARD, g.used, g.total),
-            (Some(Gpu { celsius: Some(t), .. }), GpuShows::Temperature) => {
-                if form != Meters::Number {
-                    f.gap(12.0 - before);
-                    f.add(17.0, |ui, r| sign(ui, CARD, r, 15.0, c.dim));
-                    f.step(7.0);
+        Island::Gpu => {
+            let (g, shows) = gpu(st);
+            for (n, s) in shows.iter().enumerate() {
+                f.gap(if n > 0 { 8.0 } else { 0.0 });
+                match (g, s) {
+                    // The card has its sign at the front, so a second ring says what is in it.
+                    (Some(g), GpuShows::Memory) => filled(f, form, if n > 0 { g::MEMORY } else { CARD }, g.used, g.total),
+                    (Some(Gpu { celsius: Some(t), .. }), GpuShows::Temperature) => {
+                        if n == 0 && form != Meters::Number {
+                            f.gap(12.0 - before);
+                            f.add(17.0, |ui, r| sign(ui, CARD, r, 15.0, c.dim));
+                            f.step(7.0);
+                        }
+                        f.sized(&temperature(st, *t), &temperature(st, 88.0), 13.0, 600, c.text);
+                    }
+                    (g, _) => busy(f, form, CARD, g.map(|g| g.load), st.gpu.of(g.map_or(0, |g| g.id)), None),
                 }
-                f.sized(&temperature(st, *t), &temperature(st, 88.0), 13.0, 600, c.text);
             }
-            (g, _) => busy(f, form, CARD, g.map(|g| g.load), st.gpu.of(g.map_or(0, |g| g.id)), g.and_then(|g| g.celsius).map(|t| temperature(st, t))),
-        },
+        }
         Island::Disk => {
             let d = disk(st).unwrap_or_default();
             let v = if d.total > 0 { 1.0 - part(d.free, d.total) } else { 0.0 };
@@ -1936,18 +1953,35 @@ mod tests {
         let ctx = Ctx { apps: 0, monitor: 1, w: 1920.0, h: 1080.0 };
         let mut st = State::new(Default::default(), plain());
         st.stats.gpus = vec![Gpu { celsius: Some(50.0), total: 8 << 30, ..Default::default() }];
-        for shows in GpuShows::ALL {
-            st.cfg.bar.gpu = *shows;
+        for n in 1..8 {
+            let shows: Vec<_> = GpuShows::ALL.iter().enumerate().filter(|(i, _)| n >> i & 1 == 1).map(|x| *x.1).collect();
+            st.cfg.bar.gpu = shows.clone();
             for i in Island::ALL.iter().copied().filter(|i| i.meter()) {
                 let mut width = |form| {
                     st.cfg.bar.meters = form;
                     size(&st, &sh, ctx, i).0
                 };
                 let [full, compact, number] = [Meters::Full, Meters::Compact, Meters::Number].map(&mut width);
-                assert!(compact < full || *shows == GpuShows::Temperature && i == Island::Gpu, "{i:?} {compact} {full}");
+                assert!(compact < full || shows == [GpuShows::Temperature] && i == Island::Gpu, "{i:?} {shows:?} {compact} {full}");
                 assert!(number < compact || i == Island::Network, "{i:?} {number} {compact}");
             }
         }
+    }
+
+    #[test]
+    fn the_graphics_card_says_what_was_chosen() {
+        use super::*;
+        use GpuShows::*;
+        let mut st = State::new(Default::default(), plain());
+        let mut says = |shows: &[GpuShows], celsius| {
+            st.cfg.bar.gpu = shows.to_vec();
+            st.stats.gpus = vec![Gpu { load: 0.34, used: 2 << 30, total: 8 << 30, celsius, ..Default::default() }];
+            (detail(&st, Island::Gpu, 0), curves(&st) & crate::views::topic::GPU != 0)
+        };
+        assert_eq!(says(&[Load], Some(52.0)), ("34%".into(), true));
+        assert_eq!(says(&[Load, Memory, Temperature], Some(52.0)), ("34%, 25%, 2 GB, 52 °C".into(), true));
+        assert_eq!(says(&[Memory, Temperature], None), ("25%, 2 GB".into(), false));
+        assert_eq!(says(&[Temperature], None), ("34%".into(), true));
     }
 
     #[test]
@@ -1957,6 +1991,8 @@ mod tests {
         let ctx = Ctx { apps: 4, monitor: 0, w: 1920.0, h: 1080.0 };
         let mut st = State::new(Default::default(), plain());
         st.cfg.status.seconds = true;
+        st.cfg.bar.gpu = GpuShows::ALL.to_vec();
+        st.stats.gpus = vec![Gpu { load: 1.0, used: 8 << 30, total: 8 << 30, celsius: Some(100.0), ..Default::default() }];
         st.battery = Some(smooth_platform::power::Battery { percent: 100, charging: false, plugged: true, saver: false, minutes: None });
         st.track = Some(crate::state::tests::track("player", true));
         for edge in [Edge::Left, Edge::Right] {
