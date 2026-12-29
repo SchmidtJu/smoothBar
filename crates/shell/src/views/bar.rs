@@ -697,9 +697,9 @@ fn busy(f: &mut Flow, form: Meters, glyph: char, load: Option<f32>, lately: &std
     }
     f.add(17.0, |ui, r| sign(ui, glyph, r, 15.0, c.dim));
     f.gap(7.0);
-    f.sized(&says, &percent(1.0), 13.0, 600, c.text);
-    f.gap(8.0);
     f.add(52.0, |ui, r| curve(ui, rect(r.x, 11.0, r.w, r.h - 22.0), lately, 30, 1.6));
+    f.gap(8.0);
+    f.sized(&says, &percent(1.0), 13.0, 600, c.text);
     if let Some(t) = warm {
         f.gap(8.0);
         f.text(&t, 13.0, 600, c.text);
