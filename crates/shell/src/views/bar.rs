@@ -696,10 +696,13 @@ fn busy(f: &mut Flow, form: Meters, glyph: char, load: Option<f32>, lately: &std
         return short(f, form, glyph, load.unwrap_or(0.0), &says, &percent(1.0));
     }
     f.add(17.0, |ui, r| sign(ui, glyph, r, 15.0, c.dim));
+    // The room for more digits is in front, so that the curve is as far from the load as from the temperature.
+    let spare = f.wide(&percent(1.0), 13.0, 600).ceil() - f.wide(&says, 13.0, 600).ceil();
+    f.gap(8.0 + spare.max(0.0));
+    f.text(&says, 13.0, 600, c.text);
+    // A text leaves a pixel behind it.
     f.gap(7.0);
     f.add(52.0, |ui, r| curve(ui, rect(r.x, 11.0, r.w, r.h - 22.0), lately, 30, 1.6));
-    f.gap(8.0);
-    f.sized(&says, &percent(1.0), 13.0, 600, c.text);
     if let Some(t) = warm {
         f.gap(8.0);
         f.text(&t, 13.0, 600, c.text);
