@@ -8,9 +8,11 @@ pub mod parts;
 mod path;
 pub mod play;
 pub mod reading;
+mod springs;
 pub mod thumbs;
 
 pub use gfx::{Gfx, Layer};
 pub use glass::{Backdrop, Bulge, Glass, GlassStyle, Shape};
 pub use painter::{Align, Bitmap, Painter, TextStyle};
+pub use springs::{let_go, rest};
 pub use thumbs::Thumbs;
